@@ -1,6 +1,37 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
+import requests
+import io
+from scipy.stats import poisson
+
+# ဝက်ဘ်ဆိုက် စာမျက်နှာ ပြင်ဆင်ခြင်း
+st.set_page_config(page_title="Football AI Predictor", page_icon="⚽", layout="centered")
+st.title("⚽ AI Football Match Predictor")
+st.write("သမိုင်းဝင် ဘောလုံးပွဲအချက်အလက်များကို Poisson AI Model ဖြင့် တွက်ချက်ခန့်မှန်းပေးသည့် စနစ်")
+
+# ၁။ Browser ပုံစံ User-Agent ထည့်သွင်းပြီး အချက်အလက် ရယူခြင်း
+@st.cache_data
+def load_data():
+    url = "https://football-data.co.uk"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    }
+    response = requests.get(url, headers=headers, timeout=15)
+    response.raise_for_status()
+    df = pd.read_csv(io.StringIO(response.text))
+    df = df[['HomeTeam', 'AwayTeam', 'FTHG', 'FTAG']].dropna()
+    return df
+
+try:
+    df = load_data()
+except Exception as e:
+    st.error(f"အမှားအယွင်း အသေးစိတ်: {e}")
+    st.stop()
+
+import streamlit as st
+import pandas as pd
+import numpy as np
 from scipy.stats import poisson
 
 # ဝက်ဘ်ဆိုက် စာမျက်နှာ ပြင်ဆင်ခြင်း
