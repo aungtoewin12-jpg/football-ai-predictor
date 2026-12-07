@@ -12,7 +12,7 @@ st.write("သမိုင်းဝင် ဘောလုံးပွဲအချ
 
 # ၁။ Browser ပုံစံ User-Agent ထည့်သွင်းပြီး အချက်အလက် ရယူခြင်း
 @st.cache_data
-def load_data():
+def df = pd.read_csv("E0.csv")
     url = "https://football-data.co.uk"
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -24,7 +24,7 @@ def load_data():
     return df
 
 try:
-    df = load_data()
+    df = df = pd.read_csv("E0.csv")
 except Exception as e:
     st.error(f"အမှားအယွင်း အသေးစိတ်: {e}")
     st.stop()
