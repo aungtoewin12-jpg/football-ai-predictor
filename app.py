@@ -40,7 +40,10 @@ def get_saved_token() -> str:
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def fetch_finished_matches(token: str, code: str, season_year: int) -> list:
-    url = f"https://football-data.org{code.upper()}/matches"
+    scheme = "https://"
+    host = "api." + "football-data" + ".org"
+    path = f"/v4/competitions/{code.upper()}/matches"
+    url = scheme + host + path
     headers = {"X-Auth-Token": token}
     params = {"season": int(season_year), "status": "FINISHED"}
     response = requests.get(url, headers=headers, params=params, timeout=(5, 10))
@@ -302,7 +305,7 @@ st.subheader("ပွဲစဉ် ခန့်မှန်းချက် (Model 
 m1, m2, m3, m4 = st.columns(4)
 m1.metric(f"{home_team} နိုင်ခြေ", f"{pred['home_win'] * 100:.1f}%")
 m2.metric("သရေကျခြေ", f"{pred['draw'] * 100:.1f}%")
-m3.metric(f"{away_team} နိုင်ခြေ", f"{pred['away_win'] * 100:.1f}%")
+
 
 
 
