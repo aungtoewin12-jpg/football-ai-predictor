@@ -1,254 +1,239 @@
-import math
-import os
-import requests
 import streamlit as st
+import pandas as pd
+import numpy as np
+import requests
+from scipy.stats import poisson
 
-st.set_page_config(page_title="Football AI Predictor", layout="wide")
-st.title("Football Match AI Predictor (Poisson Model)")
+st.set_page_config(page_title="Football AI Predictor", page_icon="⚽", layout="centered")
+st.title("⚽ AI Football Match & Market Analyzer")
+st.write("football-data.org v4 API နှင့် The Odds API တို့ကို ပေါင်းစပ်၍ Poisson နှင့် ကြေးအတက်အကျ သုံးသပ်ပေးသည့်စနစ်")
 
 LEAGUES = {
-    "Premier League (PL)": "PL",
-    "La Liga (PD)": "PD",
-    "Serie A (SA)": "SA",
-    "Bundesliga (BL1)": "BL1",
-    "Ligue 1 (FL1)": "FL1",
+    "Premier League (England)": {"fd": "PL", "odds": "soccer_epl"},
+    "La Liga (Spain)": {"fd": "PD", "odds": "soccer_spain_la_liga"},
+    "Serie A (Italy)": {"fd": "SA", "odds": "soccer_italy_serie_a"},
+    "Bundesliga (Germany)": {"fd": "BL1", "odds": "soccer_germany_bundesliga"},
+    "Ligue 1 (France)": {"fd": "FL1", "odds": "soccer_france_ligue_one"},
 }
 
-
-def get_saved_token() -> str:
-    try:
-        if "FOOTBALL_DATA_TOKEN" in st.secrets:
-            return str(st.secrets["FOOTBALL_DATA_TOKEN"]).strip()
-        if "API_TOKEN" in st.secrets:
-            return str(st.secrets["API_TOKEN"]).strip()
-    except Exception:
-        pass
-    return (
-        os.environ.get("FOOTBALL_DATA_TOKEN")
-        or os.environ.get("API_TOKEN")
-        or ""
-    ).strip()
+c_league, c_season = st.columns([2, 1])
+with c_league:
+    selected_league_name = st.selectbox("လိဂ် ရွေးချယ်ပါ (League)", list(LEAGUES.keys()), index=0)
+    competition_code = LEAGUES[selected_league_name]["fd"]
+    odds_sport_key = LEAGUES[selected_league_name]["odds"]
+with c_season:
+    season_year = st.selectbox("ရာသီစတင်နှစ် (Season)", [2026, 2025, 2024], index=0)
 
 
-with st.sidebar:
-    st.header("ချိန်ညှိချက်များ (Settings)")
-    saved_token = get_saved_token()
-    api_token = st.text_input(
-        "football-data.org API Token",
-        value=saved_token,
-        type="password",
-        help="Streamlit Secrets သို့မဟုတ် Environment Variable တွင် ထည့်ထားပါက အလိုအလျောက် ဖြည့်ပေးပါမည်။",
-    ).strip()
-    league_label = st.selectbox("လိဂ် ရွေးချယ်ပါ", list(LEAGUES.keys()))
-    league_code = LEAGUES[league_label]
-    season = st.number_input("ရာသီ (Season)", min_value=2020, max_value=2030, value=2026, step=1)
-
-
-@st.cache_data(ttl=1800, show_spinner=False)
-def fetch_finished_matches(token: str, code: str, season_year: int) -> list:
-    host = "api." + "football-data.org"
-    url = f"https://{host}/v4/competitions/{code.upper()}/matches"
+@st.cache_data(ttl=3600)
+def load_data(competition: str, season: int) -> pd.DataFrame:
+    token = st.secrets["FOOTBALL_DATA_API_TOKEN"]
+    url = f"https://football-data.org{competition}/matches"
     headers = {"X-Auth-Token": token}
-    params = {"season": int(season_year), "status": "FINISHED"}
+    params = {"season": season, "status": "FINISHED"}
     response = requests.get(url, headers=headers, params=params, timeout=15)
     response.raise_for_status()
-    return response.json().get("matches", [])
+    matches = response.json().get("matches", [])
+
+    rows = []
+    for m in matches:
+        ft = m.get("score", {}).get("fullTime", {})
+        if ft.get("home") is not None and ft.get("away") is not None:
+            rows.append({
+                "HomeTeam": m["homeTeam"]["name"],
+                "AwayTeam": m["awayTeam"]["name"],
+                "FTHG": ft["home"],
+                "FTAG": ft["away"],
+            })
+    return pd.DataFrame(rows)
 
 
-def poisson_pmf(k: int, lam: float) -> float:
-    return math.exp(-lam) * (lam ** k) / math.factorial(k)
-
-
-def build_team_ratings(matches: list):
-    stats = {}
-    total_home_goals = 0
-    total_away_goals = 0
-    played = 0
-
-    for match in matches:
-        score = match.get("score", {}).get("fullTime", {})
-        hg = score.get("home")
-        ag = score.get("away")
-        home_name = match.get("homeTeam", {}).get("name")
-        away_name = match.get("awayTeam", {}).get("name")
-        if hg is None or ag is None or not home_name or not away_name:
-            continue
-
-        played += 1
-        total_home_goals += hg
-        total_away_goals += ag
-
-        for name in (home_name, away_name):
-            if name not in stats:
-                stats[name] = {"hg": 0, "hga": 0, "hp": 0, "ag": 0, "aga": 0, "ap": 0}
-
-        stats[home_name]["hg"] += hg
-        stats[home_name]["hga"] += ag
-        stats[home_name]["hp"] += 1
-
-        stats[away_name]["ag"] += ag
-        stats[away_name]["aga"] += hg
-        stats[away_name]["ap"] += 1
-
-    if played == 0:
-        return None, 0.0, 0.0
-
-    avg_home = max(total_home_goals / played, 0.2)
-    avg_away = max(total_away_goals / played, 0.2)
-
-    ratings = {}
-    for team, s in stats.items():
-        home_attack = (s["hg"] / s["hp"]) / avg_home if s["hp"] > 0 else 1.0
-        home_defense = (s["hga"] / s["hp"]) / avg_away if s["hp"] > 0 else 1.0
-        away_attack = (s["ag"] / s["ap"]) / avg_away if s["ap"] > 0 else 1.0
-        away_defense = (s["aga"] / s["ap"]) / avg_home if s["ap"] > 0 else 1.0
-        ratings[team] = {
-            "home_attack": max(home_attack, 0.2),
-            "home_defense": max(home_defense, 0.2),
-            "away_attack": max(away_attack, 0.2),
-            "away_defense": max(away_defense, 0.2),
-        }
-
-    return ratings, avg_home, avg_away
-
-
-def predict_match(lam_home: float, lam_away: float, max_goals: int = 8):
-    home_win = 0.0
-    draw = 0.0
-    away_win = 0.0
-    over_25 = 0.0
-    btts = 0.0
-    best_score = (0, 0)
-    best_prob = -1.0
-
-    for h in range(max_goals + 1):
-        ph = poisson_pmf(h, lam_home)
-        for a in range(max_goals + 1):
-            pa = poisson_pmf(a, lam_away)
-            p = ph * pa
-            if p > best_prob:
-                best_prob = p
-                best_score = (h, a)
-            if h > a:
-                home_win += p
-            elif h == a:
-                draw += p
-            else:
-                away_win += p
-            if h + a > 2:
-                over_25 += p
-            if h > 0 and a > 0:
-                btts += p
-
-    total = home_win + draw + away_win
-    if total > 0:
-        home_win /= total
-        draw /= total
-        away_win /= total
-
-    return {
-        "home_win": home_win,
-        "draw": draw,
-        "away_win": away_win,
-        "over_25": over_25,
-        "under_25": max(0.0, 1.0 - over_25),
-        "btts_yes": btts,
-        "btts_no": max(0.0, 1.0 - btts),
-        "best_score": best_score,
-        "best_prob": best_prob,
+@st.cache_data(ttl=1800)
+def load_market_odds(sport_key: str) -> list:
+    api_key = st.secrets.get("ODDS_API_KEY", "").strip()
+    if not api_key:
+        return []
+    url = f"https://the-odds-api.com{sport_key}/odds"
+    params = {
+        "apiKey": api_key,
+        "regions": "eu",
+        "markets": "h2h,totals",
+        "oddsFormat": "decimal",
     }
+    response = requests.get(url, params=params, timeout=15)
+    response.raise_for_status()
+    return response.json()
 
 
-if not api_token:
-    st.info(
-        "ဘယ်ဘက် Sidebar ရှိ API Token အကွက်တွင် သင့် football-data.org token ကို ထည့်ပါ "
-        "(သို့မဟုတ် Streamlit Cloud Secrets ထဲတွင် FOOTBALL_DATA_TOKEN အမည်ဖြင့် သိမ်းထားပါ)။"
-    )
-    st.stop()
+def match_team_name(fd_name: str, odds_name: str) -> bool:
+    stop_words = {"fc", "afc", "cf", "sc", "ac", "ssc", "as", "rc", "rcd", "ud", "cd", "club", "de"}
+    tokens_a = {t for t in fd_name.lower().replace("&", " ").split() if t not in stop_words and len(t) > 2}
+    tokens_b = {t for t in odds_name.lower().replace("&", " ").split() if t not in stop_words and len(t) > 2}
+    return bool(tokens_a and tokens_b and (tokens_a & tokens_b))
+
+
+def extract_live_odds(events: list, home_team: str, away_team: str):
+    for ev in events:
+        if match_team_name(home_team, ev.get("home_team", "")) and match_team_name(away_team, ev.get("away_team", "")):
+            h_prices, d_prices, a_prices, o25_prices, u25_prices = [], [], [], [], []
+            for bm in ev.get("bookmakers", []):
+                for mk in bm.get("markets", []):
+                    if mk.get("key") == "h2h":
+                        for out in mk.get("outcomes", []):
+                            name = out.get("name", "")
+                            if name == ev.get("home_team"):
+                                h_prices.append(out["price"])
+                            elif name == ev.get("away_team"):
+                                a_prices.append(out["price"])
+                            elif name.lower() == "draw":
+                                d_prices.append(out["price"])
+                    elif mk.get("key") == "totals":
+                        for out in mk.get("outcomes", []):
+                            if out.get("point") == 2.5:
+                                if out.get("name") == "Over":
+                                    o25_prices.append(out["price"])
+                                elif out.get("name") == "Under":
+                                    u25_prices.append(out["price"])
+            if h_prices and d_prices and a_prices:
+                return {
+                    "home": float(np.mean(h_prices)),
+                    "draw": float(np.mean(d_prices)),
+                    "away": float(np.mean(a_prices)),
+                    "over25": float(np.mean(o25_prices)) if o25_prices else None,
+                    "under25": float(np.mean(u25_prices)) if u25_prices else None,
+                    "books": len(h_prices),
+                }
+    return None
+
+
+def no_vig_shares(odds_list: list) -> list:
+    inv = [1.0 / o for o in odds_list]
+    total = sum(inv)
+    return [(x / total) * 100.0 for x in inv]
+
+
+def odds_trend_label(open_odd: float, curr_odd: float) -> str:
+    diff = curr_odd - open_odd
+    if diff <= -0.05:
+        return f"ကျဆင်း ({diff:+.2f} - ငွေဝင်အားကောင်း)"
+    if diff >= 0.05:
+        return f"မြင့်တက် ({diff:+.2f} - ဝယ်လိုအားလျော့)"
+    return f"တည်ငြိမ် ({diff:+.2f})"
+
 
 try:
-    with st.spinner("API မှ ပွဲစဉ်အချက်အလက်များ ရယူနေပါသည်..."):
-        matches = fetch_finished_matches(api_token, league_code, int(season))
-except requests.exceptions.HTTPError as exc:
-    status_code = exc.response.status_code if exc.response is not None else "Unknown"
-    st.error(f"API HTTP အမှား ({status_code}): API Token သို့မဟုတ် ရွေးချယ်ထားသော လိဂ်/ရာသီကို ပြန်စစ်ပါ။")
+    df = load_data(competition_code, season_year)
+except KeyError:
+    st.error("Streamlit Secrets ထဲတွင် FOOTBALL_DATA_API_TOKEN မထည့်ရသေးပါ။")
     st.stop()
-except requests.exceptions.RequestException as exc:
-    st.error(f"API ချိတ်ဆက်မှု အမှားဖြစ်နေပါသည်: {exc}")
+except Exception as e:
+    st.error(f"API မှ အချက်အလက် ရယူရာတွင် အမှားဖြစ်နေပါသည်: {e}")
     st.stop()
 
-ratings, avg_home, avg_away = build_team_ratings(matches)
-if not ratings:
-    st.warning(f"{league_code} ({int(season)}) အတွက် ပြီးဆုံးပြီးသော ပွဲစဉ်အချက်အလက် မတွေ့သေးပါ။ ဘယ်ဘက်တွင် Season ကို 2025 ပြောင်း၍ စမ်းကြည့်ပါ။")
+if df.empty:
+    st.warning("ရွေးချယ်ထားသော လိဂ်နှင့် ရာသီအတွက် ပြီးဆုံးပြီးသော ပွဲစဉ်အချက်အလက် မရှိသေးပါ။")
     st.stop()
 
-teams = sorted(ratings.keys())
-st.success(f"{league_code} ({int(season)}) မှ ပြီးဆုံးပြီးသော ပွဲစဉ် {len(matches)} ပွဲကို ရယူတွက်ချက်ထားပါသည်။")
+avg_home_goals = df["FTHG"].mean()
+avg_away_goals = df["FTAG"].mean()
+
+home_stats = df.groupby("HomeTeam").agg(
+    home_scored=("FTHG", "mean"),
+    home_conceded=("FTAG", "mean"),
+)
+away_stats = df.groupby("AwayTeam").agg(
+    away_scored=("FTAG", "mean"),
+    away_conceded=("FTAG", "mean"),
+)
+
+teams = sorted(set(home_stats.index).intersection(set(away_stats.index)))
 
 col1, col2 = st.columns(2)
 with col1:
-    home_team = st.selectbox("အိမ်ကွင်းအသင်း (Home Team)", teams, index=0)
+    home_team = st.selectbox("အိမ်ရှင်အသင်း (Home Team)", teams, index=0, key=f"home_{competition_code}_{season_year}")
 with col2:
-    away_index = 1 if len(teams) > 1 else 0
-    away_team = st.selectbox("အဝေးကွင်းအသင်း (Away Team)", teams, index=away_index)
+    away_team = st.selectbox("ဧည့်သည်အသင်း (Away Team)", teams, index=1, key=f"away_{competition_code}_{season_year}")
+
+live_odds = None
+try:
+    market_events = load_market_odds(odds_sport_key)
+    live_odds = extract_live_odds(market_events, home_team, away_team)
+except Exception:
+    live_odds = None
+
+with st.expander("💹 အဖွင့်ကြေး / လက်ရှိကြေး (Decimal Odds) ချိန်ညှိရန်", expanded=(live_odds is None)):
+    default_h = round(live_odds["home"], 2) if live_odds else 2.10
+    default_d = round(live_odds["draw"], 2) if live_odds else 3.40
+    default_a = round(live_odds["away"], 2) if live_odds else 3.30
+    oc1, oc2, oc3 = st.columns(3)
+    with oc1:
+        open_h = st.number_input("အိမ်ရှင် အဖွင့်ကြေး", min_value=1.01, value=default_h, step=0.05)
+        curr_h = st.number_input("အိမ်ရှင် လက်ရှိကြေး", min_value=1.01, value=default_h, step=0.05)
+    with oc2:
+        open_d = st.number_input("သရေ အဖွင့်ကြေး", min_value=1.01, value=default_d, step=0.05)
+        curr_d = st.number_input("သရေ လက်ရှိကြေး", min_value=1.01, value=default_d, step=0.05)
+    with oc3:
+        open_a = st.number_input("ဧည့်သည် အဖွင့်ကြေး", min_value=1.01, value=default_a, step=0.05)
+        curr_a = st.number_input("ဧည့်သည် လက်ရှိကြေး", min_value=1.01, value=default_a, step=0.05)
 
 if home_team == away_team:
-    st.warning("မတူညီသော အသင်းနှစ်သင်းကို ရွေးချယ်ပါ။")
-    st.stop()
+    st.warning("မတူညီသော အသင်းနှစ်သင်းကို ရွေးချယ်ပေးပါ။")
+elif st.button("AI နှင့် ဈေးကွက်သုံးသပ်ချက် တွက်ချက်မည်", type="primary", use_container_width=True):
+    home_attack = home_stats.loc[home_team, "home_scored"] / avg_home_goals
+    away_defense = away_stats.loc[away_team, "away_conceded"] / avg_home_goals
+    home_xg = home_attack * away_defense * avg_home_goals
 
-lam_home = ratings[home_team]["home_attack"] * ratings[away_team]["away_defense"] * avg_home
-lam_away = ratings[away_team]["away_attack"] * ratings[home_team]["home_defense"] * avg_away
-pred = predict_match(lam_home, lam_away)
+    away_attack = away_stats.loc[away_team, "away_scored"] / avg_away_goals
+    home_defense = home_stats.loc[home_team, "home_conceded"] / avg_away_goals
+    away_xg = away_attack * home_defense * avg_away_goals
 
-st.subheader("ပွဲစဉ် ခန့်မှန်းချက် (Model Probabilities)")
-m1, m2, m3, m4 = st.columns(4)
-m1.metric(f"{home_team} နိုင်ခြေ", f"{pred['home_win'] * 100:.1f}%")
-m2.metric("သရေကျခြေ", f"{pred['draw'] * 100:.1f}%")
-m3.metric(f"{away_team} နိုင်ခြေ", f"{pred['away_win'] * 100:.1f}%")
-m4.metric("အဖြစ်နိုင်ဆုံး ရလဒ်", f"{pred['best_score'][0]} - {pred['best_score'][1]} ({pred['best_prob'] * 100:.1f}%)")
+    # ဂိုးရလဒ် 0 မှ 8 အထိ Poisson Probability Matrix တွက်ချက်ခြင်း
+    max_goals = 9
+    prob_matrix = np.zeros((max_goals, max_goals))
+    for i in range(max_goals):
+        for j in range(max_goals):
+            prob_matrix[i, j] = poisson.pmf(i, home_xg) * poisson.pmf(j, away_xg)
+    prob_matrix = prob_matrix / np.sum(prob_matrix)
 
-g1, g2, g3, g4 = st.columns(4)
-g1.metric("Over 2.5 Goals", f"{pred['over_25'] * 100:.1f}%")
-g2.metric("Under 2.5 Goals", f"{pred['under_25'] * 100:.1f}%")
-g3.metric("BTTS (Yes)", f"{pred['btts_yes'] * 100:.1f}%")
-g4.metric("BTTS (No)", f"{pred['btts_no'] * 100:.1f}%")
+    home_win_prob = np.sum(np.tril(prob_matrix, -1)) * 100
+    draw_prob = np.sum(np.diag(prob_matrix)) * 100
+    away_win_prob = np.sum(np.triu(prob_matrix, 1)) * 100
 
-st.caption(f"မျှော်မှန်းဂိုး (Expected Goals): {home_team} {lam_home:.2f} - {lam_away:.2f} {away_team}")
+    # Over / Under 2.5 ဂိုး နှင့် BTTS တွက်ချက်ခြင်း
+    under_25_prob = sum(
+        prob_matrix[i, j]
+        for i in range(max_goals)
+        for j in range(max_goals)
+        if i + j <= 2
+    ) * 100
+    over_25_prob = 100.0 - under_25_prob
 
-st.subheader("Market Odds နှိုင်းယှဉ်ချက် (Implied Probability & Edge)")
-o1, o2, o3 = st.columns(3)
-with o1:
-    open_h = st.number_input("Home Opening Odds", min_value=1.01, value=2.10, step=0.05)
-    curr_h = st.number_input("Home Current Odds", min_value=1.01, value=2.00, step=0.05)
-with o2:
-    open_d = st.number_input("Draw Opening Odds", min_value=1.01, value=3.40, step=0.05)
-    curr_d = st.number_input("Draw Current Odds", min_value=1.01, value=3.50, step=0.05)
-with o3:
-    open_a = st.number_input("Away Opening Odds", min_value=1.01, value=3.60, step=0.05)
-    curr_a = st.number_input("Away Current Odds", min_value=1.01, value=3.75, step=0.05)
+    btts_yes_prob = sum(
+        prob_matrix[i, j]
+        for i in range(1, max_goals)
+        for j in range(1, max_goals)
+    ) * 100
+    btts_no_prob = 100.0 - btts_yes_prob
 
-raw_implied = [1.0 / curr_h, 1.0 / curr_d, 1.0 / curr_a]
-overround = sum(raw_implied)
-fair_implied = [p / overround for p in raw_implied]
+    max_idx = np.unravel_index(np.argmax(prob_matrix), prob_matrix.shape)
+    most_likely_score = f"{max_idx[0]} - {max_idx[1]}"
+    most_likely_prob = prob_matrix[max_idx] * 100
 
-rows = [
-    ("Home Win", pred["home_win"], fair_implied[0], open_h, curr_h),
-    ("Draw", pred["draw"], fair_implied[1], open_d, curr_d),
-    ("Away Win", pred["away_win"], fair_implied[2], open_a, curr_a),
-]
+    st.subheader(f"📊 {selected_league_name} AI ခန့်မှန်းချက်")
+    m1, m2, m3 = st.columns(3)
+    m1.metric(f"{home_team} နိုင်ခြေ", f"{home_win_prob:.1f}%")
+    m2.metric("သရေကျနိုင်ခြေ", f"{draw_prob:.1f}%")
+    m3.metric(f"{away_team} နိုင်ခြေ", f"{away_win_prob:.1f}%")
 
-st.table(
-    [
-        {
-            "Outcome": label,
-            "Model %": f"{mp * 100:.1f}%",
-            "Market Fair %": f"{ip * 100:.1f}%",
-            "Model Edge": f"{(mp - ip) * 100:+.1f}%",
-            "Odds Move": f"{oo:.2f} -> {co:.2f} ({co - oo:+.2f})",
-        }
-        for label, mp, ip, oo, co in rows
-    ]
-)
+    g1, g2, g3, g4 = st.columns(4)
+    g1.metric("Over 2.5 ဂိုး", f"{over_25_prob:.1f}%")
+    g2.metric("Under 2.5 ဂိုး", f"{under_25_prob:.1f}%")
+    g3.metric("BTTS (Yes)", f"{btts_yes_prob:.1f}%")
+    g4.metric("BTTS (No)", f"{btts_no_prob:.1f}%")
+
+    st.info(f"🎯 **အဖြစ်နိုင်ဆုံး ဂိုးရလဒ်:** {home_team} **{most_likely_score}** {away_team} (ဖြစ်နိုင်ခြေ {most_likely_prob:.1f}%)")
+    st.write(f"**မျှော်မှန်းဂိုး (Expected Goals):** {home_team} ({home_xg:.2f}) - {away_team} ({away_xg:.2f})")
+
 
 
 
