@@ -1,12 +1,10 @@
 import math
 import os
-import re
-import xml.etree.ElementTree as ET
 import requests
 import streamlit as st
 
-st.set_page_config(page_title="Myanmar Odds AI Predictor", layout="wide")
-st.title("Myanmar Odds & Form AI Match Predictor")
+st.set_page_config(page_title="Football AI Predictor", layout="wide")
+st.title("Football Match AI Predictor (Poisson Model)")
 
 LEAGUES = {
     "Premier League (PL)": "PL",
@@ -18,26 +16,38 @@ LEAGUES = {
 
 
 def get_saved_token() -> str:
-    keys = ("FOOTBALL_DATA_API_TOKEN", "FOOTBALL_DATA_TOKEN", "API_TOKEN")
     try:
-        for key in keys:
-            if key in st.secrets:
-                return str(st.secrets[key]).strip()
+        if "FOOTBALL_DATA_TOKEN" in st.secrets:
+            return str(st.secrets["FOOTBALL_DATA_TOKEN"]).strip()
+        if "API_TOKEN" in st.secrets:
+            return str(st.secrets["API_TOKEN"]).strip()
     except Exception:
         pass
-    for key in keys:
-        val = os.environ.get(key)
-        if val:
-            return val.strip()
-    return ""
+    return (
+        os.environ.get("FOOTBALL_DATA_TOKEN")
+        or os.environ.get("API_TOKEN")
+        or ""
+    ).strip()
+
+
+with st.sidebar:
+    st.header("ချိန်ညှိချက်များ (Settings)")
+    saved_token = get_saved_token()
+    api_token = st.text_input(
+        "football-data.org API Token",
+        value=saved_token,
+        type="password",
+        help="Streamlit Secrets သို့မဟုတ် Environment Variable တွင် ထည့်ထားပါက အလိုအလျောက် ဖြည့်ပေးပါမည်။",
+    ).strip()
+    league_label = st.selectbox("လိဂ် ရွေးချယ်ပါ", list(LEAGUES.keys()))
+    league_code = LEAGUES[league_label]
+    season = st.number_input("ရာသီ (Season)", min_value=2020, max_value=2030, value=2026, step=1)
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def fetch_finished_matches(token: str, code: str, season_year: int) -> list:
-    scheme = "https://"
-    host = ".".join(["api", "football-data", "org"])
-    path = f"/v4/competitions/{code.upper()}/matches"
-    url = scheme + host + path
+    host = "api." + "football-data.org"
+    url = f"https://{host}/v4/competitions/{code.upper()}/matches"
     headers = {"X-Auth-Token": token}
     params = {"season": int(season_year), "status": "FINISHED"}
     response = requests.get(url, headers=headers, params=params, timeout=15)
@@ -45,46 +55,16 @@ def fetch_finished_matches(token: str, code: str, season_year: int) -> list:
     return response.json().get("matches", [])
 
 
-@st.cache_data(ttl=1800, show_spinner=False)
-def fetch_team_news(home_team: str, away_team: str) -> list:
-    scheme = "https://"
-    host = ".".join(["feeds", "bbci", "co", "uk"])
-    path = "/sport/football/rss.xml"
-    rss_url = scheme + host + path
-    try:
-        resp = requests.get(rss_url, timeout=8)
-        resp.raise_for_status()
-        root = ET.fromstring(resp.content)
-        items = root.findall(".//item")
-        ignore = {"fc", "cf", "ac", "sc", "united", "city"}
-        h_words = [w.lower() for w in home_team.split() if len(w) > 3 and w.lower() not in ignore]
-        a_words = [w.lower() for w in away_team.split() if len(w) > 3 and w.lower() not in ignore]
-        if not h_words:
-            h_words = [home_team.lower()]
-        if not a_words:
-            a_words = [away_team.lower()]
-
-        matched = []
-        for item in items:
-            title = item.findtext("title", "")
-            desc = item.findtext("description", "")
-            pub = item.findtext("pubDate", "")[:16]
-            text_blob = f"{title} {desc}".lower()
-            if any(w in text_blob for w in h_words + a_words):
-                matched.append({"Date": pub, "Headline": title, "Summary": desc[:140] + "..."})
-            if len(matched) >= 6:
-                break
-        return matched
-    except Exception:
-        return []
-
-
 def poisson_pmf(k: int, lam: float) -> float:
     return math.exp(-lam) * (lam ** k) / math.factorial(k)
 
 
-def extract_clean_matches(matches: list) -> list:
-    cleaned = []
+def build_team_ratings(matches: list):
+    stats = {}
+    total_home_goals = 0
+    total_away_goals = 0
+    played = 0
+
     for match in matches:
         score = match.get("score", {}).get("fullTime", {})
         hg = score.get("home")
@@ -93,27 +73,7 @@ def extract_clean_matches(matches: list) -> list:
         away_name = match.get("awayTeam", {}).get("name")
         if hg is None or ag is None or not home_name or not away_name:
             continue
-        cleaned.append(
-            {
-                "date": str(match.get("utcDate", ""))[:10],
-                "home": home_name,
-                "away": away_name,
-                "hg": int(hg),
-                "ag": int(ag),
-            }
-        )
-    cleaned.sort(key=lambda m: m["date"])
-    return cleaned
 
-
-def build_team_ratings(cleaned_matches: list):
-    stats = {}
-    total_home_goals = 0
-    total_away_goals = 0
-    played = 0
-
-    for m in cleaned_matches:
-        home_name, away_name, hg, ag = m["home"], m["away"], m["hg"], m["ag"]
         played += 1
         total_home_goals += hg
         total_away_goals += ag
@@ -152,78 +112,20 @@ def build_team_ratings(cleaned_matches: list):
     return ratings, avg_home, avg_away
 
 
-def analyze_recent_form(cleaned_matches: list, team_name: str, window: int):
-    team_games = [m for m in cleaned_matches if m["home"] == team_name or m["away"] == team_name]
-    recent = team_games[-window:]
-    if not recent:
-        return {"games": [], "summary": "-", "gf_avg": 1.2, "ga_avg": 1.2, "points": 0}
-
-    gf_total, ga_total, points = 0, 0, 0
-    badges, rows = [], []
-
-    for m in reversed(recent):
-        is_home = m["home"] == team_name
-        gf = m["hg"] if is_home else m["ag"]
-        ga = m["ag"] if is_home else m["hg"]
-        opp = m["away"] if is_home else m["home"]
-        venue = "H" if is_home else "A"
-
-        gf_total += gf
-        ga_total += ga
-        if gf > ga:
-            res = "W"
-            points += 3
-        elif gf == ga:
-            res = "D"
-            points += 1
-        else:
-            res = "L"
-
-        badges.append(res)
-        rows.append({"Date": m["date"], "Venue": venue, "Opponent": opp, "Score": f"{gf} - {ga}", "Result": res})
-
-    count = len(recent)
-    return {
-        "games": rows,
-        "summary": " ".join(badges),
-        "gf_avg": gf_total / count,
-        "ga_avg": ga_total / count,
-        "points": points,
-    }
-
-
-def analyze_h2h(cleaned_matches: list, home_team: str, away_team: str):
-    h2h_games = [m for m in cleaned_matches if {m["home"], m["away"]} == {home_team, away_team}]
-    if not h2h_games:
-        return [], 0.0, 0.0
-
-    h_goals, a_goals = 0, 0
-    rows = []
-    for m in reversed(h2h_games):
-        if m["home"] == home_team:
-            h_goals += m["hg"]
-            a_goals += m["ag"]
-        else:
-            h_goals += m["ag"]
-            a_goals += m["hg"]
-        rows.append({"Date": m["date"], "Home": m["home"], "Score": f"{m['hg']} - {m['ag']}", "Away": m["away"]})
-
-    n = len(h2h_games)
-    return rows, h_goals / n, a_goals / n
-
-
 def predict_match(lam_home: float, lam_away: float, max_goals: int = 8):
-    home_win, draw, away_win, over_25, btts = 0.0, 0.0, 0.0, 0.0, 0.0
+    home_win = 0.0
+    draw = 0.0
+    away_win = 0.0
+    over_25 = 0.0
+    btts = 0.0
     best_score = (0, 0)
     best_prob = -1.0
-    matrix = []
 
     for h in range(max_goals + 1):
         ph = poisson_pmf(h, lam_home)
         for a in range(max_goals + 1):
             pa = poisson_pmf(a, lam_away)
             p = ph * pa
-            matrix.append((h, a, p))
             if p > best_prob:
                 best_prob = p
                 best_score = (h, a)
@@ -240,12 +142,9 @@ def predict_match(lam_home: float, lam_away: float, max_goals: int = 8):
 
     total = home_win + draw + away_win
     if total > 0:
-        matrix = [(h, a, p / total) for h, a, p in matrix]
         home_win /= total
         draw /= total
         away_win /= total
-        over_25 /= total
-        btts /= total
 
     return {
         "home_win": home_win,
@@ -257,71 +156,99 @@ def predict_match(lam_home: float, lam_away: float, max_goals: int = 8):
         "btts_no": max(0.0, 1.0 - btts),
         "best_score": best_score,
         "best_prob": best_prob,
-        "matrix": matrix,
     }
 
 
-def parse_myanmar_line(text: str):
-    cleaned = text.strip().replace(" ", "")
-    if cleaned in ("=", "0", "0=", "သရေ"):
-        return 0, 0.0
-    match = re.fullmatch(r"(\d+)([+-])(\d{1,3})", cleaned)
-    if not match:
-        return None
-    goals = int(match.group(1))
-    sign = 1.0 if match.group(2) == "+" else -1.0
-    pct = int(match.group(3))
-    if pct > 100:
-        return None
-    return goals, sign * (pct / 100.0)
+if not api_token:
+    st.info(
+        "ဘယ်ဘက် Sidebar ရှိ API Token အကွက်တွင် သင့် football-data.org token ကို ထည့်ပါ "
+        "(သို့မဟုတ် Streamlit Cloud Secrets ထဲတွင် FOOTBALL_DATA_TOKEN အမည်ဖြင့် သိမ်းထားပါ)။"
+    )
+    st.stop()
 
+try:
+    with st.spinner("API မှ ပွဲစဉ်အချက်အလက်များ ရယူနေပါသည်..."):
+        matches = fetch_finished_matches(api_token, league_code, int(season))
+except requests.exceptions.HTTPError as exc:
+    status_code = exc.response.status_code if exc.response is not None else "Unknown"
+    st.error(f"API HTTP အမှား ({status_code}): API Token သို့မဟုတ် ရွေးချယ်ထားသော လိဂ်/ရာသီကို ပြန်စစ်ပါ။")
+    st.stop()
+except requests.exceptions.RequestException as exc:
+    st.error(f"API ချိတ်ဆက်မှု အမှားဖြစ်နေပါသည်: {exc}")
+    st.stop()
 
-def eval_myanmar_body(matrix: list, fav_is_home: bool, goals: int, adj: float):
-    fav_full_win, exact_push, fav_full_loss = 0.0, 0.0, 0.0
-    for h, a, p in matrix:
-        margin = (h - a) if fav_is_home else (a - h)
-        if margin > goals:
-            fav_full_win += p
-        elif margin == goals:
-            exact_push += p
-        else:
-            fav_full_loss += p
+ratings, avg_home, avg_away = build_team_ratings(matches)
+if not ratings:
+    st.warning(f"{league_code} ({int(season)}) အတွက် ပြီးဆုံးပြီးသော ပွဲစဉ်အချက်အလက် မတွေ့သေးပါ။ ဘယ်ဘက်တွင် Season ကို 2025 ပြောင်း၍ စမ်းကြည့်ပါ။")
+    st.stop()
 
-    fav_ev = fav_full_win * 1.0 + exact_push * adj - fav_full_loss * 1.0
-    return {
-        "fav_full_win": fav_full_win,
-        "exact": exact_push,
-        "dog_full_win": fav_full_loss,
-        "fav_ev": fav_ev,
-        "dog_ev": -fav_ev,
-    }
+teams = sorted(ratings.keys())
+st.success(f"{league_code} ({int(season)}) မှ ပြီးဆုံးပြီးသော ပွဲစဉ် {len(matches)} ပွဲကို ရယူတွက်ချက်ထားပါသည်။")
 
+col1, col2 = st.columns(2)
+with col1:
+    home_team = st.selectbox("အိမ်ကွင်းအသင်း (Home Team)", teams, index=0)
+with col2:
+    away_index = 1 if len(teams) > 1 else 0
+    away_team = st.selectbox("အဝေးကွင်းအသင်း (Away Team)", teams, index=away_index)
 
-def eval_myanmar_total(matrix: list, goals: int, adj: float):
-    over_full_win, exact_push, under_full_win = 0.0, 0.0, 0.0
-    for h, a, p in matrix:
-        tot = h + a
-        if tot > goals:
-            over_full_win += p
-        elif tot == goals:
-            exact_push += p
-        else:
-            under_full_win += p
+if home_team == away_team:
+    st.warning("မတူညီသော အသင်းနှစ်သင်းကို ရွေးချယ်ပါ။")
+    st.stop()
 
-    over_ev = over_full_win * 1.0 + exact_push * adj - under_full_win * 1.0
-    return {
-        "over_full_win": over_full_win,
-        "exact": exact_push,
-        "under_full_win": under_full_win,
-        "over_ev": over_ev,
-        "under_ev": -over_ev,
-    }
+lam_home = ratings[home_team]["home_attack"] * ratings[away_team]["away_defense"] * avg_home
+lam_away = ratings[away_team]["away_attack"] * ratings[home_team]["home_defense"] * avg_away
+pred = predict_match(lam_home, lam_away)
 
+st.subheader("ပွဲစဉ် ခန့်မှန်းချက် (Model Probabilities)")
+m1, m2, m3, m4 = st.columns(4)
+m1.metric(f"{home_team} နိုင်ခြေ", f"{pred['home_win'] * 100:.1f}%")
+m2.metric("သရေကျခြေ", f"{pred['draw'] * 100:.1f}%")
+m3.metric(f"{away_team} နိုင်ခြေ", f"{pred['away_win'] * 100:.1f}%")
+m4.metric("အဖြစ်နိုင်ဆုံး ရလဒ်", f"{pred['best_score'][0]} - {pred['best_score'][1]} ({pred['best_prob'] * 100:.1f}%)")
 
-with st.sidebar:
-    st.header("ချိန်ညှိချက်များ (Settings)")
-    saved_token = get_saved_token()
+g1, g2, g3, g4 = st.columns(4)
+g1.metric("Over 2.5 Goals", f"{pred['over_25'] * 100:.1f}%")
+g2.metric("Under 2.5 Goals", f"{pred['under_25'] * 100:.1f}%")
+g3.metric("BTTS (Yes)", f"{pred['btts_yes'] * 100:.1f}%")
+g4.metric("BTTS (No)", f"{pred['btts_no'] * 100:.1f}%")
 
+st.caption(f"မျှော်မှန်းဂိုး (Expected Goals): {home_team} {lam_home:.2f} - {lam_away:.2f} {away_team}")
+
+st.subheader("Market Odds နှိုင်းယှဉ်ချက် (Implied Probability & Edge)")
+o1, o2, o3 = st.columns(3)
+with o1:
+    open_h = st.number_input("Home Opening Odds", min_value=1.01, value=2.10, step=0.05)
+    curr_h = st.number_input("Home Current Odds", min_value=1.01, value=2.00, step=0.05)
+with o2:
+    open_d = st.number_input("Draw Opening Odds", min_value=1.01, value=3.40, step=0.05)
+    curr_d = st.number_input("Draw Current Odds", min_value=1.01, value=3.50, step=0.05)
+with o3:
+    open_a = st.number_input("Away Opening Odds", min_value=1.01, value=3.60, step=0.05)
+    curr_a = st.number_input("Away Current Odds", min_value=1.01, value=3.75, step=0.05)
+
+raw_implied = [1.0 / curr_h, 1.0 / curr_d, 1.0 / curr_a]
+overround = sum(raw_implied)
+fair_implied = [p / overround for p in raw_implied]
+
+rows = [
+    ("Home Win", pred["home_win"], fair_implied[0], open_h, curr_h),
+    ("Draw", pred["draw"], fair_implied[1], open_d, curr_d),
+    ("Away Win", pred["away_win"], fair_implied[2], open_a, curr_a),
+]
+
+st.table(
+    [
+        {
+            "Outcome": label,
+            "Model %": f"{mp * 100:.1f}%",
+            "Market Fair %": f"{ip * 100:.1f}%",
+            "Model Edge": f"{(mp - ip) * 100:+.1f}%",
+            "Odds Move": f"{oo:.2f} -> {co:.2f} ({co - oo:+.2f})",
+        }
+        for label, mp, ip, oo, co in rows
+    ]
+)
 
 
 
