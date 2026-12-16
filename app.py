@@ -4,7 +4,7 @@ import requests
 import streamlit as st
 
 st.set_page_config(page_title="Football AI Predictor", layout="wide")
-st.title("Football Match AI Predictor (Poisson + Form Analysis)")
+st.title("Football Match AI Predictor (Poisson Model)")
 
 LEAGUES = {
     "Premier League (PL)": "PL",
@@ -17,8 +17,6 @@ LEAGUES = {
 
 def get_saved_token() -> str:
     try:
-        if "FOOTBALL_DATA_API_TOKEN" in st.secrets:
-            return str(st.secrets["FOOTBALL_DATA_API_TOKEN"]).strip()
         if "FOOTBALL_DATA_TOKEN" in st.secrets:
             return str(st.secrets["FOOTBALL_DATA_TOKEN"]).strip()
         if "API_TOKEN" in st.secrets:
@@ -26,8 +24,7 @@ def get_saved_token() -> str:
     except Exception:
         pass
     return (
-        os.environ.get("FOOTBALL_DATA_API_TOKEN")
-        or os.environ.get("FOOTBALL_DATA_TOKEN")
+        os.environ.get("FOOTBALL_DATA_TOKEN")
         or os.environ.get("API_TOKEN")
         or ""
     ).strip()
@@ -45,8 +42,6 @@ with st.sidebar:
     league_label = st.selectbox("လိဂ် ရွေးချယ်ပါ", list(LEAGUES.keys()))
     league_code = LEAGUES[league_label]
     season = st.number_input("ရာသီ (Season)", min_value=2020, max_value=2030, value=2026, step=1)
-    form_window = st.slider("လတ်တလော ခြေစွမ်းကြည့်မည့် ပွဲအရေအတွက်", min_value=3, max_value=10, value=5)
-    form_weight = st.slider("လတ်တလော ခြေစွမ်း အလေးချိန် (%)", min_value=0, max_value=60, value=30, step=5)
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -64,8 +59,12 @@ def poisson_pmf(k: int, lam: float) -> float:
     return math.exp(-lam) * (lam ** k) / math.factorial(k)
 
 
-def extract_clean_matches(matches: list) -> list:
-    cleaned = []
+def build_team_ratings(matches: list):
+    stats = {}
+    total_home_goals = 0
+    total_away_goals = 0
+    played = 0
+
     for match in matches:
         score = match.get("score", {}).get("fullTime", {})
         hg = score.get("home")
@@ -74,30 +73,6 @@ def extract_clean_matches(matches: list) -> list:
         away_name = match.get("awayTeam", {}).get("name")
         if hg is None or ag is None or not home_name or not away_name:
             continue
-        cleaned.append(
-            {
-                "date": str(match.get("utcDate", ""))[:10],
-                "home": home_name,
-                "away": away_name,
-                "hg": int(hg),
-                "ag": int(ag),
-            }
-        )
-    cleaned.sort(key=lambda m: m["date"])
-    return cleaned
-
-
-def build_team_ratings(cleaned_matches: list):
-    stats = {}
-    total_home_goals = 0
-    total_away_goals = 0
-    played = 0
-
-    for m in cleaned_matches:
-        home_name = m["home"]
-        away_name = m["away"]
-        hg = m["hg"]
-        ag = m["ag"]
 
         played += 1
         total_home_goals += hg
@@ -135,57 +110,6 @@ def build_team_ratings(cleaned_matches: list):
         }
 
     return ratings, avg_home, avg_away
-
-
-def analyze_recent_form(cleaned_matches: list, team_name: str, window: int):
-    team_games = [m for m in cleaned_matches if m["home"] == team_name or m["away"] == team_name]
-    recent = team_games[-window:]
-    if not recent:
-        return {"games": [], "summary": "-", "gf_avg": 1.2, "ga_avg": 1.2, "points": 0}
-
-    gf_total = 0
-    ga_total = 0
-    points = 0
-    badges = []
-    rows = []
-
-    for m in reversed(recent):
-        is_home = m["home"] == team_name
-        gf = m["hg"] if is_home else m["ag"]
-        ga = m["ag"] if is_home else m["hg"]
-        opp = m["away"] if is_home else m["home"]
-        venue = "H" if is_home else "A"
-
-        gf_total += gf
-        ga_total += ga
-        if gf > ga:
-            res = "W"
-            points += 3
-        elif gf == ga:
-            res = "D"
-            points += 1
-        else:
-            res = "L"
-
-        badges.append(res)
-        rows.append(
-            {
-                "Date": m["date"],
-                "Venue": venue,
-                "Opponent": opp,
-                "Score": f"{gf} - {ga}",
-                "Result": res,
-            }
-        )
-
-    count = len(recent)
-    return {
-        "games": rows,
-        "summary": " ".join(badges),
-        "gf_avg": gf_total / count,
-        "ga_avg": ga_total / count,
-        "points": points,
-    }
 
 
 def predict_match(lam_home: float, lam_away: float, max_goals: int = 8):
@@ -253,18 +177,13 @@ except requests.exceptions.RequestException as exc:
     st.error(f"API ချိတ်ဆက်မှု အမှားဖြစ်နေပါသည်: {exc}")
     st.stop()
 
-cleaned_matches = extract_clean_matches(matches)
-ratings, avg_home, avg_away = build_team_ratings(cleaned_matches)
+ratings, avg_home, avg_away = build_team_ratings(matches)
 if not ratings:
     st.warning(f"{league_code} ({int(season)}) အတွက် ပြီးဆုံးပြီးသော ပွဲစဉ်အချက်အလက် မတွေ့သေးပါ။ ဘယ်ဘက်တွင် Season ကို 2025 ပြောင်း၍ စမ်းကြည့်ပါ။")
     st.stop()
 
 teams = sorted(ratings.keys())
-latest_date = cleaned_matches[-1]["date"]
-st.success(
-    f"{league_code} ({int(season)}) မှ ပြီးဆုံးပြီးသော ပွဲစဉ် {len(cleaned_matches)} ပွဲ "
-    f"(နောက်ဆုံးရက်စွဲ: {latest_date}) ကို ရယူတွက်ချက်ထားပါသည်။"
-)
+st.success(f"{league_code} ({int(season)}) မှ ပြီးဆုံးပြီးသော ပွဲစဉ် {len(matches)} ပွဲကို ရယူတွက်ချက်ထားပါသည်။")
 
 col1, col2 = st.columns(2)
 with col1:
@@ -277,21 +196,11 @@ if home_team == away_team:
     st.warning("မတူညီသော အသင်းနှစ်သင်းကို ရွေးချယ်ပါ။")
     st.stop()
 
-home_form = analyze_recent_form(cleaned_matches, home_team, form_window)
-away_form = analyze_recent_form(cleaned_matches, away_team, form_window)
-
-base_home = ratings[home_team]["home_attack"] * ratings[away_team]["away_defense"] * avg_home
-base_away = ratings[away_team]["away_attack"] * ratings[home_team]["home_defense"] * avg_away
-
-form_home_xg = max((home_form["gf_avg"] + away_form["ga_avg"]) / 2.0, 0.2)
-form_away_xg = max((away_form["gf_avg"] + home_form["ga_avg"]) / 2.0, 0.2)
-
-w = form_weight / 100.0
-lam_home = (1.0 - w) * base_home + w * form_home_xg
-lam_away = (1.0 - w) * base_away + w * form_away_xg
+lam_home = ratings[home_team]["home_attack"] * ratings[away_team]["away_defense"] * avg_home
+lam_away = ratings[away_team]["away_attack"] * ratings[home_team]["home_defense"] * avg_away
 pred = predict_match(lam_home, lam_away)
 
-st.subheader("ပွဲစဉ် ခန့်မှန်းချက် (Season + Recent Form Model)")
+st.subheader("ပွဲစဉ် ခန့်မှန်းချက် (Model Probabilities)")
 m1, m2, m3, m4 = st.columns(4)
 m1.metric(f"{home_team} နိုင်ခြေ", f"{pred['home_win'] * 100:.1f}%")
 m2.metric("သရေကျခြေ", f"{pred['draw'] * 100:.1f}%")
@@ -301,6 +210,46 @@ m4.metric("အဖြစ်နိုင်ဆုံး ရလဒ်", f"{pred['be
 g1, g2, g3, g4 = st.columns(4)
 g1.metric("Over 2.5 Goals", f"{pred['over_25'] * 100:.1f}%")
 g2.metric("Under 2.5 Goals", f"{pred['under_25'] * 100:.1f}%")
+g3.metric("BTTS (Yes)", f"{pred['btts_yes'] * 100:.1f}%")
+g4.metric("BTTS (No)", f"{pred['btts_no'] * 100:.1f}%")
+
+st.caption(f"မျှော်မှန်းဂိုး (Expected Goals): {home_team} {lam_home:.2f} - {lam_away:.2f} {away_team}")
+
+st.subheader("Market Odds နှိုင်းယှဉ်ချက် (Implied Probability & Edge)")
+o1, o2, o3 = st.columns(3)
+with o1:
+    open_h = st.number_input("Home Opening Odds", min_value=1.01, value=2.10, step=0.05)
+    curr_h = st.number_input("Home Current Odds", min_value=1.01, value=2.00, step=0.05)
+with o2:
+    open_d = st.number_input("Draw Opening Odds", min_value=1.01, value=3.40, step=0.05)
+    curr_d = st.number_input("Draw Current Odds", min_value=1.01, value=3.50, step=0.05)
+with o3:
+    open_a = st.number_input("Away Opening Odds", min_value=1.01, value=3.60, step=0.05)
+    curr_a = st.number_input("Away Current Odds", min_value=1.01, value=3.75, step=0.05)
+
+raw_implied = [1.0 / curr_h, 1.0 / curr_d, 1.0 / curr_a]
+overround = sum(raw_implied)
+fair_implied = [p / overround for p in raw_implied]
+
+rows = [
+    ("Home Win", pred["home_win"], fair_implied[0], open_h, curr_h),
+    ("Draw", pred["draw"], fair_implied[1], open_d, curr_d),
+    ("Away Win", pred["away_win"], fair_implied[2], open_a, curr_a),
+]
+
+st.table(
+    [
+        {
+            "Outcome": label,
+            "Model %": f"{mp * 100:.1f}%",
+            "Market Fair %": f"{ip * 100:.1f}%",
+            "Model Edge": f"{(mp - ip) * 100:+.1f}%",
+            "Odds Move": f"{oo:.2f} -> {co:.2f} ({co - oo:+.2f})",
+        }
+        for label, mp, ip, oo, co in rows
+    ]
+)
+
 
 
 
