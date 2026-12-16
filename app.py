@@ -27,7 +27,7 @@ with c_season:
 
 @st.cache_data(ttl=3600)
 def load_data(competition: str, season: int) -> pd.DataFrame:
-    token = st.secrets["FOOTBALL_DATA_API_TOKEN"]
+    token = st.secrets["FOOTBALL_DATA_TOKEN"]
     url = f"https://football-data.org{competition}/matches"
     headers = {"X-Auth-Token": token}
     params = {"season": season, "status": "FINISHED"}
