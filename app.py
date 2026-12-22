@@ -127,8 +127,7 @@ for g in games:
 
 for y in range(int(season) - 1, int(season) - int(past_seasons) - 1, -1):
     try:
-        prev_games = parse_raw_matches(fetch_matches(api_token, league_code, y))
-        for g in prev_games:
+        for g in parse_raw_matches(fetch_matches(api_token, league_code, y)):
             if {g["home"], g["away"]} == {home_team, away_team}:
                 h2h_dict[g.get("id") or f"{g['date']}_{g['home']}"] = g
     except Exception:
@@ -136,8 +135,7 @@ for y in range(int(season) - 1, int(season) - int(past_seasons) - 1, -1):
 
 if team_ids.get(home_team):
     try:
-        t_hist = parse_raw_matches(fetch_team_history(api_token, team_ids[home_team]))
-        for g in t_hist:
+        for g in parse_raw_matches(fetch_team_history(api_token, team_ids[home_team])):
             if {g["home"], g["away"]} == {home_team, away_team}:
                 h2h_dict[g.get("id") or f"{g['date']}_{g['home']}"] = g
     except Exception:
@@ -145,7 +143,7 @@ if team_ids.get(home_team):
 
 h2h = sorted(h2h_dict.values(), key=lambda x: x["date"])
 
-st.subheader("၁။ မြန်မာကြေး နှင့် အသင်းသတင်း (Injury / News Adjustment)")
+st.subheader("၁။ မြန်မာကြေး နှင့် အသင်းသတင်း")
 m1, m2, m3 = st.columns(3)
 fav_team = m1.radio("အပေါ်သင်း (Favorite)", [home_team, away_team], horizontal=True)
 body_str = m2.text_input("ဘော်ဒီကြေး (ဥပမာ: =, 1-50, 1+30)", "1-50")
@@ -177,10 +175,8 @@ def team_xg_stats(team):
 h_ha, h_hd, _, _, h_gf, h_ga, h_rec = team_xg_stats(home_team)
 _, _, a_aa, a_ad, a_gf, a_ga, a_rec = team_xg_stats(away_team)
 
-season_h = h_ha * a_ad * avg_h
-season_a = a_aa * h_hd * avg_a
-form_h = (h_gf + a_ga) / 2.0
-form_a = (a_gf + h_ga) / 2.0
+season_h, season_a = h_ha * a_ad * avg_h, a_aa * h_hd * avg_a
+form_h, form_a = (h_gf + a_ga) / 2.0, (a_gf + h_ga) / 2.0
 
 if h2h:
     h2h_h = sum(g["hg"] if g["home"] == home_team else g["ag"] for g in h2h) / len(h2h)
@@ -231,7 +227,7 @@ g3.metric("BTTS Yes", f"{btts * 100:.1f}%")
 g4.metric("BTTS No", f"{(1 - btts) * 100:.1f}%")
 st.caption(f"Expected Goals (xG): {home_team} {lam_h:.2f} - {lam_a:.2f} {away_team}")
 
-st.subheader("၃။ မြန်မာကြေး ခွဲခြမ်းစိတ်ဖြာမှု (Myanmar Odds Analysis)")
+st.subheader("၃။ မြန်မာကြေး ခွဲခြမ်းစိတ်ဖြာမှု")
 bp, tp = parse_line(body_str), parse_line(total_str)
 odds_rows = []
 if bp:
@@ -244,10 +240,10 @@ if bp:
     dog_team = away_team if fav_home else home_team
     odds_rows.append({
         "Market": f"ဘော်ဒီ ({fav_team} {body_str.strip()})",
-        "အပေါ် / ဂိုးပေါ်": f"{fav_team}: EV {fev * 100:+.1f}% (နိုင် {fw * 100:.1f}%)",
-        "ကြေးတိကျ %": f"{ex * 100:.1f}%",
-        "အောက် / ဂိုးအောက်": f"{dog_team}: EV {-fev * 100:+.1f}% (နိုင် {dw * 100:.1f}%)",
-        "အကြံပြုချက်": f"{fav_team} (အပေါ်)" if fev >= 0 else f"{dog_team} (အောက်)",
+        "Side A": f"{fav_team}: EV {fev * 100:+.1f}% (နိုင် {fw * 100:.1f}%)",
+        "Exact %": f"{ex * 100:.1f}%",
+        "Side B": f"{dog_team}: EV {-fev * 100:+.1f}% (နိုင် {dw * 100:.1f}%)",
+        "Pick": f"{fav_team} (အပေါ်)" if fev >= 0 else f"{dog_team} (အောက်)",
     })
 else:
     st.warning("ဘော်ဒီကြေး ပုံစံမှားနေပါသည်။ `=`, `1-50` သို့မဟုတ် `1+30` ဟု ရိုက်ပါ။")
@@ -260,6 +256,14 @@ if tp:
     oev = ow + tex * tadj - uw
     odds_rows.append({
         "Market": f"ဂိုးပေါင်း ({total_str.strip()})",
-        "အပေါ် / ဂိုးပေါ်": f"ဂိုးပေါ်: EV {oev * 100:+.1f}% (နိုင် {ow * 100:.1f}%)",
-        "ကြေးတိကျ %": f"{tex * 100:.1f}%",
-        "အောက် / ဂိုးအောက်": f"ဂိုးအောက်: EV {-oev * 100:+.1f}% (နိုင် {uw * 100:.1f}%)",
+        "Side A": f"ဂိုးပေါ်: EV {oev * 100:+.1f}% (နိုင် {ow * 100:.1f}%)",
+        "Exact %": f"{tex * 100:.1f}%",
+        "Side B": f"ဂိုးအောက်: EV {-oev * 100:+.1f}% (နိုင် {uw * 100:.1f}%)",
+        "Pick": "ဂိုးပေါ် (Over)" if oev >= 0 else "ဂိုးအောက် (Under)",
+    })
+else:
+    st.warning("ဂိုးပေါင်းကြေး ပုံစံမှားနေပါသည်။ `2+60` သို့မဟုတ် `3-40` ဟု ရိုက်ပါ။")
+
+if odds_rows:
+    st.table(odds_rows)
+
