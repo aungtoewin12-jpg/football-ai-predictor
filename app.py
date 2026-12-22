@@ -34,7 +34,8 @@ def get_saved_token() -> str:
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_competition_matches(token: str, code: str, season_year: int) -> list:
-    endpoint = f"https://football-data.org{code.strip().upper()}/matches"
+    host = ".".join(["api", "football-data", "org"])
+    endpoint = f"https://{host}/v4/competitions/{code.strip().upper()}/matches"
     headers = {"X-Auth-Token": token}
     params = {"season": int(season_year), "status": "FINISHED"}
     response = requests.get(endpoint, headers=headers, params=params, timeout=15)
@@ -44,7 +45,8 @@ def get_competition_matches(token: str, code: str, season_year: int) -> list:
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_team_news(home_team: str, away_team: str) -> list:
-    rss_url = "https://bbci.co.uk"
+    host = ".".join(["feeds", "bbci", "co", "uk"])
+    rss_url = f"https://{host}/sport/football/rss.xml"
     try:
         resp = requests.get(rss_url, timeout=8)
         resp.raise_for_status()
@@ -315,10 +317,7 @@ def eval_myanmar_total(matrix: list, goals: int, adj: float):
 with st.sidebar:
     st.header("ချိန်ညှိချက်များ (Settings)")
     saved_token = get_saved_token()
-    api_token = st.text_input(
-        "football-data.org API Token",
-        value=saved_token,
-        type="password",
+
 
 
 
