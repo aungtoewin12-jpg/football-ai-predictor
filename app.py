@@ -69,6 +69,17 @@ def clean_list(raw: list) -> list:
     return res
 
 
+def load_league_season(token: str, code: str, season: int):
+    all_m = clean_list(get_matches(token, code, season))
+    done = [m for m in all_m if m["status"] == "FINISHED" and m["hg"] is not None]
+    if not done and season > 2020:
+        alt_m = clean_list(get_matches(token, code, season - 1))
+        alt_done = [m for m in alt_m if m["status"] == "FINISHED" and m["hg"] is not None]
+        if alt_done:
+            return alt_m, alt_done, season - 1
+    return all_m, done, season
+
+
 def parse_mm(text: str):
     s = text.strip().replace(" ", "")
     if s in ("=", "0", "0="):
@@ -159,8 +170,7 @@ def render_daily_tab(token: str, season: int, form_n: int):
         league_items = list(LEAGUES.items())
         for idx, (l_name, l_code) in enumerate(league_items):
             try:
-                all_l = clean_list(get_matches(token, l_code, int(season)))
-                done_l = [m for m in all_l if m["status"] == "FINISHED" and m["hg"] is not None]
+                all_l, done_l, _ = load_league_season(token, l_code, int(season))
                 day_m = [m for m in all_l if m["date"] == str(target_date)]
                 for m in all_l:
                     if m["date"] >= str(target_date) and m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED"):
@@ -187,36 +197,22 @@ def render_daily_tab(token: str, season: int, form_n: int):
             st.warning(f"{target_date} ရက်စွဲတွင် ကိုက်ညီသော ပွဲစဉ် မတွေ့ပါ{hint}။ Date ကို ပြောင်း၍ ပြန်နှိပ်ကြည့်ပါ။")
 
 
-with st.sidebar:
-    st.header("Dashboard Settings")
-    token = st.text_input("API Token", value=get_token(), type="password").strip()
-    season = st.number_input("Season", 2020, 2030, 2026, 1)
-    form_n = st.slider("Current Form Games", 3, 10, 5)
-    prev_yr = st.slider("H2H Past Seasons", 0, 3, 2)
-
-if not token:
-    st.info("ဘယ်ဘက် Sidebar (>> ခလုတ်) ကိုဖွင့်ပြီး API Token ထည့်ပါ သို့မဟုတ် Secrets ထဲတွင် ထည့်ထားပါ။")
-    st.stop()
-
-tab_single, tab_daily = st.tabs(["Single Match & Odds Movement (ကြေးပြောင်း Analysis)", "Daily Top Picks (League 6 ခု စုစည်းမှု)"])
-
-with tab_daily:
-    render_daily_tab(token, int(season), int(form_n))
-
-with tab_single:
+def render_single_tab(token: str, season: int, form_n: int, prev_yr: int):
     league_name = st.selectbox("Select League", list(LEAGUES.keys()))
     code = LEAGUES[league_name]
     try:
         with st.spinner("Fetching league data..."):
-            all_m = clean_list(get_matches(token, code, int(season)))
+            all_m, done, used_yr = load_league_season(token, code, int(season))
     except Exception as e:
         st.error(f"API Error: {e}")
-        st.stop()
+        return
 
-    done = [m for m in all_m if m["status"] == "FINISHED" and m["hg"] is not None and m["ag"] is not None]
     upcoming = [m for m in all_m if m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED")]
     if not done:
-        st.warning("ပြီးဆုံးပြီးသော ပွဲစဉ် မတွေ့သေးပါ။ Season ကို 2025 ပြောင်းကြည့်ပါ။")
-        st.stop()
+        st.warning("ပြီးဆုံးပြီးသော ပွဲစဉ် မတွေ့သေးပါ။ Sidebar တွင် Season ပြောင်းကြည့်ပါ။")
+        return
 
     teams = sorted({m["home"] for m in done} | {m["away"] for m in done})
+    st.success(f"{league_name} (Season {used_yr}) — ပြီးဆုံးပြီး {len(done)} ပွဲ | ကစားရန်ကျန်/Live {len(upcoming)} ပွဲ")
+
+    st.subheader("1. Current Match Information")
