@@ -122,7 +122,6 @@ if home_team == away_team:
     st.warning("မတူညီသော အသင်းနှစ်သင်းကို ရွေးချယ်ပါ။")
     st.stop()
 
-# သမိုင်းကြောင်း H2H စုစည်းခြင်း
 h2h_map = {}
 for g in games:
     if {g["home"], g["away"]} == {home_team, away_team}:
@@ -252,3 +251,7 @@ if bp:
     pick_b = f"{fav_team} (အပေါ်)" if fev >= 0 else f"{dog_team} (အောက်)"
     odds_rows.append({"Market": f"ဘော်ဒီ ({fav_team} {body_str.strip()})", "Side A": f"{fav_team}: EV {fev * 100:+.1f}%", "Exact %": f"{ex * 100:.1f}%", "Side B": f"{dog_team}: EV {-fev * 100:+.1f}%", "Pick": pick_b})
 else:
+    st.warning("ဘော်ဒီကြေး ပုံစံမှားနေပါသည်။ `=`, `1-50` သို့မဟုတ် `1+30` ဟု ရိုက်ပါ။")
+
+if tp:
+    tg, tadj = tp
