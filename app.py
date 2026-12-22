@@ -112,7 +112,6 @@ if home_team == away_team:
     st.warning("မတူညီသော အသင်းနှစ်သင်းကို ရွေးချယ်ပါ။")
     st.stop()
 
-# သမိုင်းကြောင်း H2H စုစည်းခြင်း (head2head endpoint + ယခင်ရာသီများ)
 h2h_map = {}
 pair_matches = [g for g in all_season_matches if {g["home"], g["away"]} == {home_team, away_team}]
 for g in pair_matches:
@@ -232,13 +231,13 @@ if bp:
     dw = 1.0 - fw - ex
     fev = fw + ex * badj - dw
     dog_team = away_team if fav_home else home_team
-    odds_rows.append({
-        "Market": f"ဘော်ဒီ ({fav_team} {body_str.strip()})",
-        "Side A": f"{fav_team}: EV {fev * 100:+.1f}% (နိုင် {fw * 100:.1f}%)",
-        "Exact %": f"{ex * 100:.1f}%",
-        "Side B": f"{dog_team}: EV {-fev * 100:+.1f}% (နိုင် {dw * 100:.1f}%)",
-        "Pick": f"{fav_team} (အပေါ်)" if fev >= 0 else f"{dog_team} (အောက်)",
-    })
+    row_b = {}
+    row_b["Market"] = f"ဘော်ဒီ ({fav_team} {body_str.strip()})"
+    row_b["Side A"] = f"{fav_team}: EV {fev * 100:+.1f}% (နိုင် {fw * 100:.1f}%)"
+    row_b["Exact %"] = f"{ex * 100:.1f}%"
+    row_b["Side B"] = f"{dog_team}: EV {-fev * 100:+.1f}% (နိုင် {dw * 100:.1f}%)"
+    row_b["Pick"] = f"{fav_team} (အပေါ်)" if fev >= 0 else f"{dog_team} (အောက်)"
+    odds_rows.append(row_b)
 else:
     st.warning("ဘော်ဒီကြေး ပုံစံမှားနေပါသည်။ `=`, `1-50` သို့မဟုတ် `1+30` ဟု ရိုက်ပါ။")
 
@@ -248,8 +247,11 @@ if tp:
     tex = sum(p for h, a, p in matrix if (h + a) == tg)
     uw = 1.0 - ow - tex
     oev = ow + tex * tadj - uw
-    odds_rows.append({
-        "Market": f"ဂိုးပေါင်း ({total_str.strip()})",
-        "Side A": f"ဂိုးပေါ်: EV {oev * 100:+.1f}% (နိုင် {ow * 100:.1f}%)",
-        "Exact %": f"{tex * 100:.1f}%",
-        "Side B": f"ဂိုးအောက်: EV {-oev * 100:+.1f}% (နိုင် {uw * 100:.1f}%)",
+    row_t = {}
+    row_t["Market"] = f"ဂိုးပေါင်း ({total_str.strip()})"
+    row_t["Side A"] = f"ဂိုးပေါ်: EV {oev * 100:+.1f}% (နိုင် {ow * 100:.1f}%)"
+    row_t["Exact %"] = f"{tex * 100:.1f}%"
+    row_t["Side B"] = f"ဂိုးအောက်: EV {-oev * 100:+.1f}% (နိုင် {uw * 100:.1f}%)"
+    row_t["Pick"] = "ဂိုးပေါ် (Over)" if oev >= 0 else "ဂိုးအောက် (Under)"
+    odds_rows.append(row_t)
+else:
