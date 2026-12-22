@@ -38,6 +38,14 @@ def fetch_match_h2h(token: str, match_id: int) -> list:
     return r.json().get("matches", [])
 
 
+@st.cache_data(ttl=86400, show_spinner=False)
+def fetch_team_matches(token: str, team_id: int) -> list:
+    host = ".".join(["api", "football-data", "org"])
+    r = requests.get(f"https://{host}/v4/teams/{team_id}/matches", headers={"X-Auth-Token": token}, params={"status": "FINISHED", "limit": 100}, timeout=15)
+    r.raise_for_status()
+    return r.json().get("matches", [])
+
+
 def parse_line(text: str):
     s = text.strip().replace(" ", "")
     if s in ("=", "0", "0="):
@@ -48,22 +56,26 @@ def parse_line(text: str):
     return int(m.group(1)), (1 if m.group(2) == "+" else -1) * (int(m.group(3)) / 100.0)
 
 
-def normalize_matches(raw_list: list) -> list:
+def normalize_finished(raw_list: list) -> list:
     out = []
     for m in raw_list:
+        if m.get("status") != "FINISHED":
+            continue
         ft = m.get("score", {}).get("fullTime", {})
         hg, ag = ft.get("home"), ft.get("away")
-        ht, at = m.get("homeTeam", {}).get("name"), m.get("awayTeam", {}).get("name")
-        if ht and at:
+        h_obj, a_obj = m.get("homeTeam", {}), m.get("awayTeam", {})
+        ht, at = h_obj.get("name"), a_obj.get("name")
+        if hg is not None and ag is not None and ht and at:
             out.append({
                 "id": m.get("id"),
                 "date": str(m.get("utcDate", ""))[:10],
-                "status": m.get("status", ""),
                 "comp": m.get("competition", {}).get("name", ""),
+                "home_id": h_obj.get("id"),
+                "away_id": a_obj.get("id"),
                 "home": ht,
                 "away": at,
-                "hg": int(hg) if hg is not None else None,
-                "ag": int(ag) if ag is not None else None,
+                "hg": int(hg),
+                "ag": int(ag),
             })
     out.sort(key=lambda x: x["date"])
     return out
@@ -75,7 +87,7 @@ with st.sidebar:
     league_code = LEAGUES[st.selectbox("League", list(LEAGUES.keys()))]
     season = st.number_input("Season", min_value=2020, max_value=2030, value=2026, step=1)
     form_n = st.slider("Current Form (Last N Games)", 3, 10, 5)
-    past_seasons = st.slider("H2H ယခင်ရာသီ အရေအတွက်", 0, 5, 3)
+    past_seasons = st.slider("H2H ယခင်ရာသီ အရေအတွက်", 0, 4, 2)
 
 if not api_token:
     st.info("ဘယ်ဘက် Sidebar (>> ခလုတ်) ကိုဖွင့်ပြီး API Token ထည့်ပါ သို့မဟုတ် Secrets ထဲတွင် ထည့်ထားပါ။")
@@ -83,17 +95,24 @@ if not api_token:
 
 try:
     with st.spinner("Loading match data..."):
-        all_season_matches = normalize_matches(fetch_comp_matches(api_token, league_code, int(season)))
+        raw_comp = fetch_comp_matches(api_token, league_code, int(season))
 except Exception as e:
     st.error(f"API Error: {e}")
     st.stop()
 
-games = [g for g in all_season_matches if g["status"] == "FINISHED" and g["hg"] is not None and g["ag"] is not None]
+games = normalize_finished(raw_comp)
 if not games:
     st.warning("ပြီးဆုံးပြီးသော ပွဲစဉ် မတွေ့သေးပါ။ Season ကို 2025 ပြောင်းကြည့်ပါ။")
     st.stop()
 
-teams = sorted({g["home"] for g in games} | {g["away"] for g in games})
+team_ids = {}
+for g in games:
+    if g["home_id"]:
+        team_ids[g["home"]] = g["home_id"]
+    if g["away_id"]:
+        team_ids[g["away"]] = g["away_id"]
+
+teams = sorted(team_ids.keys())
 st.success(f"{league_code} ({int(season)}) — စုစုပေါင်း {len(games)} ပွဲ (နောက်ဆုံးရက်စွဲ: {games[-1]['date']})")
 
 c1, c2 = st.columns(2)
@@ -103,24 +122,32 @@ if home_team == away_team:
     st.warning("မတူညီသော အသင်းနှစ်သင်းကို ရွေးချယ်ပါ။")
     st.stop()
 
+# သမိုင်းကြောင်း H2H စုစည်းခြင်း
 h2h_map = {}
-pair_matches = [g for g in all_season_matches if {g["home"], g["away"]} == {home_team, away_team}]
-for g in pair_matches:
-    if g["status"] == "FINISHED" and g["hg"] is not None:
+for g in games:
+    if {g["home"], g["away"]} == {home_team, away_team}:
         h2h_map[g["id"] or f"{g['date']}_{g['home']}"] = g
 
-if pair_matches and pair_matches[-1].get("id"):
+any_pair_id = next((m.get("id") for m in raw_comp if {m.get("homeTeam", {}).get("name"), m.get("awayTeam", {}).get("name")} == {home_team, away_team} and m.get("id")), None)
+if any_pair_id:
     try:
-        for g in normalize_matches(fetch_match_h2h(api_token, pair_matches[-1]["id"])):
-            if g["status"] == "FINISHED" and g["hg"] is not None:
+        for g in normalize_finished(fetch_match_h2h(api_token, any_pair_id)):
+            h2h_map[g["id"] or f"{g['date']}_{g['home']}"] = g
+    except Exception:
+        pass
+
+if team_ids.get(home_team):
+    try:
+        for g in normalize_finished(fetch_team_matches(api_token, team_ids[home_team])):
+            if {g["home"], g["away"]} == {home_team, away_team}:
                 h2h_map[g["id"] or f"{g['date']}_{g['home']}"] = g
     except Exception:
         pass
 
 for y in range(int(season) - 1, int(season) - int(past_seasons) - 1, -1):
     try:
-        for g in normalize_matches(fetch_comp_matches(api_token, league_code, y)):
-            if g["status"] == "FINISHED" and g["hg"] is not None and {g["home"], g["away"]} == {home_team, away_team}:
+        for g in normalize_finished(fetch_comp_matches(api_token, league_code, y)):
+            if {g["home"], g["away"]} == {home_team, away_team}:
                 h2h_map[g["id"] or f"{g['date']}_{g['home']}"] = g
     except Exception:
         pass
@@ -225,22 +252,3 @@ if bp:
     pick_b = f"{fav_team} (အပေါ်)" if fev >= 0 else f"{dog_team} (အောက်)"
     odds_rows.append({"Market": f"ဘော်ဒီ ({fav_team} {body_str.strip()})", "Side A": f"{fav_team}: EV {fev * 100:+.1f}%", "Exact %": f"{ex * 100:.1f}%", "Side B": f"{dog_team}: EV {-fev * 100:+.1f}%", "Pick": pick_b})
 else:
-    st.warning("ဘော်ဒီကြေး ပုံစံမှားနေပါသည်။ `=`, `1-50` သို့မဟုတ် `1+30` ဟု ရိုက်ပါ။")
-
-if tp:
-    tg, tadj = tp
-    ow = sum(p for h, a, p in matrix if (h + a) > tg)
-    tex = sum(p for h, a, p in matrix if (h + a) == tg)
-    uw = 1.0 - ow - tex
-    oev = ow + tex * tadj - uw
-    pick_t = "ဂိုးပေါ် (Over)" if oev >= 0 else "ဂိုးအောက် (Under)"
-    odds_rows.append({"Market": f"ဂိုးပေါင်း ({total_str.strip()})", "Side A": f"ဂိုးပေါ်: EV {oev * 100:+.1f}%", "Exact %": f"{tex * 100:.1f}%", "Side B": f"ဂိုးအောက်: EV {-oev * 100:+.1f}%", "Pick": pick_t})
-else:
-    st.warning("ဂိုးပေါင်းကြေး ပုံစံမှားနေပါသည်။ `2+60` သို့မဟုတ် `3-40` ဟု ရိုက်ပါ။")
-
-if odds_rows:
-    st.table(odds_rows)
-
-st.subheader(f"၄။ Current Form (နောက်ဆုံး {form_n} ပွဲ)")
-f1, f2 = st.columns(2)
-f1.markdown(f"**{home_team}**")
