@@ -7,13 +7,7 @@ import streamlit as st
 st.set_page_config(page_title="Myanmar Odds AI Predictor", layout="wide")
 st.title("Myanmar Odds & Form AI Match Predictor")
 
-LEAGUES = {
-    "Premier League (PL)": "PL",
-    "La Liga (PD)": "PD",
-    "Serie A (SA)": "SA",
-    "Bundesliga (BL1)": "BL1",
-    "Ligue 1 (FL1)": "FL1",
-}
+LEAGUES = {"Premier League (PL)": "PL", "La Liga (PD)": "PD", "Serie A (SA)": "SA", "Bundesliga (BL1)": "BL1", "Ligue 1 (FL1)": "FL1"}
 
 
 def get_token() -> str:
@@ -31,8 +25,7 @@ def get_token() -> str:
 @st.cache_data(ttl=3600, show_spinner=False)
 def fetch_comp_matches(token: str, code: str, season: int) -> list:
     host = ".".join(["api", "football-data", "org"])
-    url = f"https://{host}/v4/competitions/{code}/matches"
-    r = requests.get(url, headers={"X-Auth-Token": token}, params={"season": season}, timeout=15)
+    r = requests.get(f"https://{host}/v4/competitions/{code}/matches", headers={"X-Auth-Token": token}, params={"season": season}, timeout=15)
     r.raise_for_status()
     return r.json().get("matches", [])
 
@@ -40,8 +33,7 @@ def fetch_comp_matches(token: str, code: str, season: int) -> list:
 @st.cache_data(ttl=86400, show_spinner=False)
 def fetch_match_h2h(token: str, match_id: int) -> list:
     host = ".".join(["api", "football-data", "org"])
-    url = f"https://{host}/v4/matches/{match_id}/head2head"
-    r = requests.get(url, headers={"X-Auth-Token": token}, params={"limit": 50}, timeout=15)
+    r = requests.get(f"https://{host}/v4/matches/{match_id}/head2head", headers={"X-Auth-Token": token}, params={"limit": 50}, timeout=15)
     r.raise_for_status()
     return r.json().get("matches", [])
 
@@ -61,8 +53,7 @@ def normalize_matches(raw_list: list) -> list:
     for m in raw_list:
         ft = m.get("score", {}).get("fullTime", {})
         hg, ag = ft.get("home"), ft.get("away")
-        ht = m.get("homeTeam", {}).get("name")
-        at = m.get("awayTeam", {}).get("name")
+        ht, at = m.get("homeTeam", {}).get("name"), m.get("awayTeam", {}).get("name")
         if ht and at:
             out.append({
                 "id": m.get("id"),
@@ -231,13 +222,8 @@ if bp:
     dw = 1.0 - fw - ex
     fev = fw + ex * badj - dw
     dog_team = away_team if fav_home else home_team
-    row_b = {}
-    row_b["Market"] = f"ဘော်ဒီ ({fav_team} {body_str.strip()})"
-    row_b["Side A"] = f"{fav_team}: EV {fev * 100:+.1f}% (နိုင် {fw * 100:.1f}%)"
-    row_b["Exact %"] = f"{ex * 100:.1f}%"
-    row_b["Side B"] = f"{dog_team}: EV {-fev * 100:+.1f}% (နိုင် {dw * 100:.1f}%)"
-    row_b["Pick"] = f"{fav_team} (အပေါ်)" if fev >= 0 else f"{dog_team} (အောက်)"
-    odds_rows.append(row_b)
+    pick_b = f"{fav_team} (အပေါ်)" if fev >= 0 else f"{dog_team} (အောက်)"
+    odds_rows.append({"Market": f"ဘော်ဒီ ({fav_team} {body_str.strip()})", "Side A": f"{fav_team}: EV {fev * 100:+.1f}%", "Exact %": f"{ex * 100:.1f}%", "Side B": f"{dog_team}: EV {-fev * 100:+.1f}%", "Pick": pick_b})
 else:
     st.warning("ဘော်ဒီကြေး ပုံစံမှားနေပါသည်။ `=`, `1-50` သို့မဟုတ် `1+30` ဟု ရိုက်ပါ။")
 
@@ -247,11 +233,14 @@ if tp:
     tex = sum(p for h, a, p in matrix if (h + a) == tg)
     uw = 1.0 - ow - tex
     oev = ow + tex * tadj - uw
-    row_t = {}
-    row_t["Market"] = f"ဂိုးပေါင်း ({total_str.strip()})"
-    row_t["Side A"] = f"ဂိုးပေါ်: EV {oev * 100:+.1f}% (နိုင် {ow * 100:.1f}%)"
-    row_t["Exact %"] = f"{tex * 100:.1f}%"
-    row_t["Side B"] = f"ဂိုးအောက်: EV {-oev * 100:+.1f}% (နိုင် {uw * 100:.1f}%)"
-    row_t["Pick"] = "ဂိုးပေါ် (Over)" if oev >= 0 else "ဂိုးအောက် (Under)"
-    odds_rows.append(row_t)
+    pick_t = "ဂိုးပေါ် (Over)" if oev >= 0 else "ဂိုးအောက် (Under)"
+    odds_rows.append({"Market": f"ဂိုးပေါင်း ({total_str.strip()})", "Side A": f"ဂိုးပေါ်: EV {oev * 100:+.1f}%", "Exact %": f"{tex * 100:.1f}%", "Side B": f"ဂိုးအောက်: EV {-oev * 100:+.1f}%", "Pick": pick_t})
 else:
+    st.warning("ဂိုးပေါင်းကြေး ပုံစံမှားနေပါသည်။ `2+60` သို့မဟုတ် `3-40` ဟု ရိုက်ပါ။")
+
+if odds_rows:
+    st.table(odds_rows)
+
+st.subheader(f"၄။ Current Form (နောက်ဆုံး {form_n} ပွဲ)")
+f1, f2 = st.columns(2)
+for col, team, rec in ((f1, home_team, h_rec), (f2, away_team, a_rec)):
