@@ -90,26 +90,22 @@ def parse_mm(text: str):
     return None
 
 
-def team_stats(done: list, t: str, form_n: int, avg_h: float, avg_a: float):
-    hg = [m["hg"] for m in done if m["home"] == t]
-    hga = [m["ag"] for m in done if m["home"] == t]
-    ag = [m["ag"] for m in done if m["away"] == t]
-    aga = [m["hg"] for m in done if m["away"] == t]
-    rec = [m for m in done if m["home"] == t or m["away"] == t][-form_n:]
-    gf = sum(m["hg"] if m["home"] == t else m["ag"] for m in rec) / max(len(rec), 1)
-    ga = sum(m["ag"] if m["home"] == t else m["hg"] for m in rec) / max(len(rec), 1)
-    ha = sum(hg) / len(hg) / avg_h if hg else 1.0
-    hd = sum(hga) / len(hga) / avg_a if hga else 1.0
-    aa = sum(ag) / len(ag) / avg_a if ag else 1.0
-    ad = sum(aga) / len(aga) / avg_h if aga else 1.0
-    return ha, hd, aa, ad, gf, ga, rec
-
-
 def compute_model(done: list, home_team: str, away_team: str, form_n: int = 5, h2h: list = None, h_adj: float = 0.0, a_adj: float = 0.0):
     avg_h = max(sum(m["hg"] for m in done) / len(done), 0.2)
     avg_a = max(sum(m["ag"] for m in done) / len(done), 0.2)
-    h_ha, h_hd, _, _, h_gf, h_ga, h_rec = team_stats(done, home_team, form_n, avg_h, avg_a)
-    _, _, a_aa, a_ad, a_gf, a_ga, a_rec = team_stats(done, away_team, form_n, avg_h, avg_a)
+
+    def stats(t):
+        hg = [m["hg"] for m in done if m["home"] == t]
+        hga = [m["ag"] for m in done if m["home"] == t]
+        ag = [m["ag"] for m in done if m["away"] == t]
+        aga = [m["hg"] for m in done if m["away"] == t]
+        rec = [m for m in done if m["home"] == t or m["away"] == t][-form_n:]
+        gf = sum(m["hg"] if m["home"] == t else m["ag"] for m in rec) / max(len(rec), 1)
+        ga = sum(m["ag"] if m["home"] == t else m["hg"] for m in rec) / max(len(rec), 1)
+        return (sum(hg) / len(hg) / avg_h if hg else 1.0), (sum(hga) / len(hga) / avg_a if hga else 1.0), (sum(ag) / len(ag) / avg_a if ag else 1.0), (sum(aga) / len(aga) / avg_h if aga else 1.0), gf, ga, rec
+
+    h_ha, h_hd, _, _, h_gf, h_ga, h_rec = stats(home_team)
+    _, _, a_aa, a_ad, a_gf, a_ga, a_rec = stats(away_team)
     base_h, base_a = h_ha * a_ad * avg_h, a_aa * h_hd * avg_a
     form_h, form_a = (h_gf + a_ga) / 2.0, (a_gf + h_ga) / 2.0
     if h2h:
@@ -147,16 +143,14 @@ def compute_model(done: list, home_team: str, away_team: str, form_n: int = 5, h
     return {"hw": hw / tot_p, "dr": dr / tot_p, "aw": aw / tot_p, "o25": o25 / tot_p, "btts": btts / tot_p, "best_sc": best_sc, "best_p": best_p / tot_p, "lam_h": lam_h, "lam_a": lam_a, "matrix": matrix, "h_gf": h_gf, "h_ga": h_ga, "a_gf": a_gf, "a_ga": a_ga, "h_rec": h_rec, "a_rec": a_rec}
 
 
-def eval_mm_body(matrix: list, fav_is_home: bool, goals: int, adj: float) -> float:
-    fw = sum(p for h, a, p in matrix if ((h - a) if fav_is_home else (a - h)) > goals)
-    ex = sum(p for h, a, p in matrix if ((h - a) if fav_is_home else (a - h)) == goals)
-    return fw + ex * adj - (1.0 - fw - ex)
-
-
-def eval_mm_total(matrix: list, goals: int, adj: float) -> float:
-    ow = sum(p for h, a, p in matrix if (h + a) > goals)
-    ex = sum(p for h, a, p in matrix if (h + a) == goals)
-    return ow + ex * adj - (1.0 - ow - ex)
+def eval_mm(matrix: list, goals: int, adj: float, is_body: bool = True, fav_is_home: bool = True) -> float:
+    if is_body:
+        w = sum(p for h, a, p in matrix if ((h - a) if fav_is_home else (a - h)) > goals)
+        ex = sum(p for h, a, p in matrix if ((h - a) if fav_is_home else (a - h)) == goals)
+    else:
+        w = sum(p for h, a, p in matrix if (h + a) > goals)
+        ex = sum(p for h, a, p in matrix if (h + a) == goals)
+    return w + ex * adj - (1.0 - w - ex)
 
 
 def show_odds_tables(res: dict, home_team: str, away_team: str):
@@ -174,19 +168,19 @@ def show_odds_tables(res: dict, home_team: str, away_team: str):
     move_rows = []
     ob_p, cb_p = parse_mm(open_body), parse_mm(curr_body)
     if ob_p and cb_p:
-        oev_b = eval_mm_body(res["matrix"], fh, ob_p[0], ob_p[1])
-        cev_b = eval_mm_body(res["matrix"], fh, cb_p[0], cb_p[1])
+        oev_b = eval_mm(res["matrix"], ob_p[0], ob_p[1], True, fh)
+        cev_b = eval_mm(res["matrix"], cb_p[0], cb_p[1], True, fh)
         diff_b = (cb_p[0] + cb_p[1]) - (ob_p[0] + ob_p[1])
-        trend_b = f"ကြေးမာလာ (Money on {fav_team})" if diff_b > 0 else (f"ကြေးပျော့သွား (Money on {dog_team})" if diff_b < 0 else "ကြေးငြိမ်")
-        move_rows.append({"Market": f"ဘော်ဒီ ({fav_team})", "Opening -> Current": f"{open_body.strip()} -> {curr_body.strip()}", "ကြေးလားရာ": trend_b, "အပေါ် EV ပြောင်းလဲမှု": f"{oev_b * 100:+.1f}% -> {cev_b * 100:+.1f}%", "အောက် EV ပြောင်းလဲမှု": f"{-oev_b * 100:+.1f}% -> {-cev_b * 100:+.1f}%", "Model Pick": f"{fav_team} (အပေါ်)" if cev_b >= 0 else f"{dog_team} (အောက်)"})
+        trend_b = f"ကြေးမာလာ ({fav_team})" if diff_b > 0 else (f"ကြေးပျော့သွား ({dog_team})" if diff_b < 0 else "ကြေးငြိမ်")
+        move_rows.append({"Market": f"ဘော်ဒီ ({fav_team})", "Open -> Curr": f"{open_body.strip()} -> {curr_body.strip()}", "Trend": trend_b, "အပေါ် EV Move": f"{oev_b * 100:+.1f}% -> {cev_b * 100:+.1f}%", "အောက် EV Move": f"{-oev_b * 100:+.1f}% -> {-cev_b * 100:+.1f}%", "Pick": f"{fav_team} (အပေါ်)" if cev_b >= 0 else f"{dog_team} (အောက်)"})
 
     ot_p, ct_p = parse_mm(open_tot), parse_mm(curr_tot)
     if ot_p and ct_p:
-        oev_t = eval_mm_total(res["matrix"], ot_p[0], ot_p[1])
-        cev_t = eval_mm_total(res["matrix"], ct_p[0], ct_p[1])
+        oev_t = eval_mm(res["matrix"], ot_p[0], ot_p[1], False)
+        cev_t = eval_mm(res["matrix"], ct_p[0], ct_p[1], False)
         diff_t = (ct_p[0] + ct_p[1]) - (ot_p[0] + ot_p[1])
         trend_t = "ဂိုးပေါ်ကြေးတက် (Over)" if diff_t > 0 else ("ဂိုးပေါ်ကြေးကျ (Under)" if diff_t < 0 else "ကြေးငြိမ်")
-        move_rows.append({"Market": "ဂိုးပေါင်း (Total)", "Opening -> Current": f"{open_tot.strip()} -> {curr_tot.strip()}", "ကြေးလားရာ": trend_t, "အပေါ် EV ပြောင်းလဲမှု": f"{oev_t * 100:+.1f}% -> {cev_t * 100:+.1f}%", "အောက် EV ပြောင်းလဲမှု": f"{-oev_t * 100:+.1f}% -> {-cev_t * 100:+.1f}%", "Model Pick": "ဂိုးပေါ် (Over)" if cev_t >= 0 else "ဂိုးအောက် (Under)"})
+        move_rows.append({"Market": "ဂိုးပေါင်း (Total)", "Open -> Curr": f"{open_tot.strip()} -> {curr_tot.strip()}", "Trend": trend_t, "အပေါ် EV Move": f"{oev_t * 100:+.1f}% -> {cev_t * 100:+.1f}%", "အောက် EV Move": f"{-oev_t * 100:+.1f}% -> {-cev_t * 100:+.1f}%", "Pick": "ဂိုးပေါ် (Over)" if cev_t >= 0 else "ဂိုးအောက် (Under)"})
 
     st.table(move_rows if move_rows else [{"Warning": "မြန်မာကြေး ပုံစံမှားနေပါသည်။ (=, 1-50, 1+20, 2+50 ပုံစံ ရိုက်ပါ)"}])
 
@@ -204,5 +198,5 @@ def show_odds_tables(res: dict, home_team: str, away_team: str):
     imp_c = [1.0 / ch, 1.0 / cd, 1.0 / ca]
     fc_h, fc_d, fc_a = [x / sum(imp_c) for x in imp_c]
 
-    st.table([
-        {"Outcome": f"{home_team} (1)", "Odds Move": f"{oh:.2f} -> {ch:.2f} ({ch - oh:+.2f})", "Market Implied %": f"{fo_h * 100:.1f}% -> {fc_h * 100:.1f}%", "Model %": f"{res['hw'] * 100:.1f}%", "Model Edge": f"{(res['hw'] - fc_h) * 100:+.1f}%"},
+    r1 = {"Outcome": f"{home_team} (1)", "Odds Move": f"{oh:.2f} -> {ch:.2f} ({ch - oh:+.2f})", "Implied %": f"{fo_h * 100:.1f}% -> {fc_h * 100:.1f}%", "Model %": f"{res['hw'] * 100:.1f}%", "Edge": f"{(res['hw'] - fc_h) * 100:+.1f}%"}
+    r2 = {"Outcome": "Draw (X)", "Odds Move": f"{od:.2f} -> {cd:.2f} ({cd - od:+.2f})", "Implied %": f"{fo_d * 100:.1f}% -> {fc_d * 100:.1f}%", "Model %": f"{res['dr'] * 100:.1f}%", "Edge": f"{(res['dr'] - fc_d) * 100:+.1f}%"}
