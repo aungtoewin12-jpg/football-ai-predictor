@@ -158,3 +158,69 @@ with t_single:
             obp, cbp, otp, ctp = parse_mm(ob), parse_mm(cb), parse_mm(ot), parse_mm(ct)
             if obp and cbp:
                 eb1, eb2, db = ev_mm(res["mat"], obp[0], obp[1], True, fh), ev_mm(res["mat"], cbp[0], cbp[1], True, fh), (cbp[0]+cbp[1]) - (obp[0]+obp[1])
+                                mrows.append({"Market": f"ဘော်ဒီ ({fav})", "Open -> Curr": f"{ob} -> {cb}", "Trend": f"ကြေးမာလာ ({fav})" if db > 0 else (f"ကြေးပျော့သွား ({dog})" if db < 0 else "ကြေးငြိမ်"), "အပေါ် EV": f"{eb1*100:+.1f}% -> {eb2*100:+.1f}%", "အောက် EV": f"{-eb1*100:+.1f}% -> {-eb2*100:+.1f}%", "Pick": f"{fav} (အပေါ်)" if eb2 >= 0 else f"{dog} (အောက်)"})
+            if otp and ctp:
+                et1, et2, dt = ev_mm(res["mat"], otp[0], otp[1], False), ev_mm(res["mat"], ctp[0], ctp[1], False), (ctp[0]+ctp[1]) - (otp[0]+otp[1])
+                mrows.append({"Market": "ဂိုးပေါင်း", "Open -> Curr": f"{ot} -> {ct}", "Trend": "ဂိုးပေါ်တက် (Over)" if dt > 0 else ("ဂိုးပေါ်ကျ (Under)" if dt < 0 else "ကြေးငြိမ်"), "အပေါ် EV": f"{et1*100:+.1f}% -> {et2*100:+.1f}%", "အောက် EV": f"{-et1*100:+.1f}% -> {-et2*100:+.1f}%", "Pick": "ဂိုးပေါ် (Over)" if et2 >= 0 else "ဂိုးအောက် (Under)"})
+            st.table(mrows if mrows else [{"Info": "ကြေးပုံစံ (=, 1-50, 1+20, 2+50) ရိုက်ပါ"}])
+            oc1, oc2, oc3 = st.columns(3)
+            oh, ch = oc1.number_input("Home Open", 1.01, 50.0, 2.15, 0.05), oc1.number_input("Home Curr", 1.01, 50.0, 1.95, 0.05)
+            od, cd = oc2.number_input("Draw Open", 1.01, 50.0, 3.40, 0.05), oc2.number_input("Draw Curr", 1.01, 50.0, 3.55, 0.05)
+            oa, ca = oc3.number_input("Away Open", 1.01, 50.0, 3.50, 0.05), oc3.number_input("Away Curr", 1.01, 50.0, 3.90, 0.05)
+            io, ic = [1/oh, 1/od, 1/oa], [1/ch, 1/cd, 1/ca]
+            fo, fc = [x/sum(io) for x in io], [x/sum(ic) for x in ic]
+            st.table([{"Outcome": f"{ht} (1)", "Move": f"{oh:.2f}->{ch:.2f}", "Implied %": f"{fo[0]*100:.1f}%->{fc[0]*100:.1f}%", "Model %": f"{res['hw']*100:.1f}%", "Edge": f"{(res['hw']-fc[0])*100:+.1f}%"}, {"Outcome": "Draw (X)", "Move": f"{od:.2f}->{cd:.2f}", "Implied %": f"{fo[1]*100:.1f}%->{fc[1]*100:.1f}%", "Model %": f"{res['dr']*100:.1f}%", "Edge": f"{(res['dr']-fc[1])*100:+.1f}%"}, {"Outcome": f"{at} (2)", "Move": f"{oa:.2f}->{ca:.2f}", "Implied %": f"{fo[2]*100:.1f}%->{fc[2]*100:.1f}%", "Model %": f"{res['aw']*100:.1f}%", "Edge": f"{(res['aw']-fc[2])*100:+.1f}%"}])
+            st.subheader(f"4. Current Team Form (Last {form_n} Matches)")
+            f1, f2 = st.columns(2)
+            f1.markdown(f"**{ht}** (GF: `{res['h_gf']:.2f}` | GA: `{res['h_ga']:.2f}`)"); f1.table([{"Date": m["date"], "Match": f"{m['home']} vs {m['away']}", "Score": f"{m['hg']}-{m['ag']}"} for m in reversed(res["h_rec"])])
+            f2.markdown(f"**{at}** (GF: `{res['a_gf']:.2f}` | GA: `{res['a_ga']:.2f}`)"); f2.table([{"Date": m["date"], "Match": f"{m['home']} vs {m['away']}", "Score": f"{m['hg']}-{m['ag']}"} for m in reversed(res["a_rec"])])
+            st.subheader(f"5. Head-to-Head History ({len(h2h)} Matches)")
+            hwc = sum(1 for m in h2h if (m["home"] == ht and m["hg"] > m["ag"]) or (m["away"] == ht and m["ag"] > m["hg"]))
+            awc = sum(1 for m in h2h if (m["home"] == at and m["hg"] > m["ag"]) or (m["away"] == at and m["ag"] > m["hg"]))
+            s1, s2, s3 = st.columns(3); s1.metric(f"{ht} Wins", hwc); s2.metric("Draws", len(h2h)-hwc-awc); s3.metric(f"{at} Wins", awc)
+            st.table([{"Date": m["date"], "Comp": m["comp"] or code, "Home": m["home"], "Score": f"{m['hg']}-{m['ag']}", "Away": m["away"]} for m in reversed(h2h)] if h2h else [{"Info": "မှတ်တမ်း မတွေ့သေးပါ"}])
+
+with t_daily:
+    st.subheader("League 6 ခုလုံး တစ်နေ့စာ နိုင်ခြေအမြင့်ဆုံး ပွဲစဉ်များ")
+    dc1, dc2 = st.columns(2)
+    tdate = dc1.date_input("ရက်စွဲ ရွေးချယ်ပါ (Date)", value=datetime.date.today())
+    mprob = dc2.slider("အနည်းဆုံး နိုင်ခြေ %", 35, 80, 45, 5)
+    if st.button("League 6 ခုလုံး စကင်ဖတ်ပြီး တွက်ချက်မည်", type="primary"):
+        picks = []
+        ndates = []
+        prog = st.progress(0)
+        for i, (ln, lc) in enumerate(LEAGUES.items()):
+            try:
+                am, dm, _ = load_auto(token, lc, int(season))
+                for m in am:
+                    if m["date"] >= str(tdate) and m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED"):
+                        ndates.append(m["date"])
+                for m in [x for x in am if x["date"] == str(tdate)]:
+                    if dm:
+                        rd = compute_model(dm, m["home"], m["away"], int(form_n))
+                        opts = [(f"{m['home']} (1)", rd["hw"]), ("Draw (X)", rd["dr"]), (f"{m['away']} (2)", rd["aw"])]
+                        tp, tprob = max(opts, key=lambda x: x[1])
+                        if tprob * 100 >= mprob:
+                            bh, ba = rd["bsc"]
+                            picks.append({
+                                "League": lc,
+                                "Time": m["utc"][11:16],
+                                "Match": f"{m['home']} vs {m['away']}",
+                                "Top Pick": tp,
+                                "Win %": round(tprob * 100, 1),
+                                "xG": f"{rd['lh']:.2f}-{rd['la']:.2f}",
+                                "O2.5 %": f"{rd['o25']*100:.1f}%",
+                                "Score": f"{bh}-{ba}",
+                            })
+            except Exception as e:
+                st.caption(f"{lc}: {e}")
+            prog.progress((i + 1) / len(LEAGUES))
+            time.sleep(0.15)
+        if picks:
+            picks.sort(key=lambda x: x["Win %"], reverse=True)
+            st.success(f"{tdate} အတွက် နိုင်ခြေ {mprob}% အထက် ပွဲစဉ် {len(picks)} ပွဲ တွေ့ရှိပါသည်။")
+            st.table(picks)
+        else:
+            hint = f" (အနီးဆုံး ပွဲစဉ်ရှိသည့်ရက်စွဲ: {min(ndates)})" if ndates else ""
+            st.warning(f"{tdate} တွင် ကိုက်ညီသော ပွဲစဉ် မတွေ့ပါ{hint}")
+
