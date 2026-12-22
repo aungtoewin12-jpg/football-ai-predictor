@@ -95,6 +95,21 @@ def ev_mm(mat, g, adj, body=True, fh=True):
     ex = sum(p for h, a, p in mat if (((h-a) if fh else (a-h)) if body else (h+a)) == g)
     return w + ex * adj - (1.0 - w - ex)
 
+def get_h2h_list(token, code, used_yr, prev_yr, all_m, done, ht, at):
+    hmap = {m["id"] or f"{m['date']}_{m['home']}": m for m in done if {m["home"], m["away"]} == {ht, at}}
+    pid = next((m["id"] for m in all_m if {m["home"], m["away"]} == {ht, at} and m["id"]), None)
+    if pid:
+        try:
+            for m in clean_list(get_h2h(token, pid)):
+                if m["status"] == "FINISHED" and m["hg"] is not None: hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
+        except Exception: pass
+    for y in range(used_yr - 1, used_yr - int(prev_yr) - 1, -1):
+        try:
+            for m in clean_list(get_matches(token, code, y)):
+                if m["status"] == "FINISHED" and m["hg"] is not None and {m["home"], m["away"]} == {ht, at}: hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
+        except Exception: pass
+    return sorted(hmap.values(), key=lambda x: x["date"])
+
 with st.sidebar:
     st.header("Settings & Model Weights")
     token = st.text_input("API Token", value=get_token(), type="password", key="sb_tok").strip()
@@ -157,17 +172,3 @@ with t_single:
         if pfix != flabels[0]:
             sm = up[flabels.index(pfix) - 1]
             ht, at = sm["home"], sm["away"]
-            st.info(f"Matchday {sm['md']} | {sm['date']} {sm['utc'][11:16]} UTC | {sm['status']}")
-        else:
-            c1, c2 = st.columns(2)
-            ht = c1.selectbox("Home Team", teams, 0, key="s_ht")
-            at = c2.selectbox("Away Team", teams, 1 if len(teams) > 1 else 0, key="s_at")
-        if ht != at:
-            hmap = {m["id"] or f"{m['date']}_{m['home']}": m for m in done if {m["home"], m["away"]} == {ht, at}}
-            pid = next((m["id"] for m in all_m if {m["home"], m["away"]} == {ht, at} and m["id"]), None)
-            if pid:
-                try:
-                    for m in clean_list(get_h2h(token, pid)):
-                        if m["status"] == "FINISHED" and m["hg"] is not None: hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
-                except Exception: pass
-            for y in range(used_yr - 1, used_yr - int(prev_yr) - 1, -1):
