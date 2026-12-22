@@ -52,7 +52,7 @@ def parse_mm(text):
     m = re.fullmatch(r"(\d+)([+-])(\d{1,3})", s)
     return (int(m.group(1)), (1 if m.group(2) == "+" else -1) * (int(m.group(3)) / 100.0)) if m and int(m.group(3)) <= 100 else None
 
-def compute_model(done, ht, at, form_n=5, h2h=None, ha_adj=0.0, aa_adj=0.0):
+def compute_model(done, ht, at, form_n=5, h2h=None, w_form=0.30, w_h2h=0.15):
     avg_h = max(sum(m["hg"] for m in done) / len(done), 0.2)
     avg_a = max(sum(m["ag"] for m in done) / len(done), 0.2)
     def st_team(t):
@@ -66,11 +66,15 @@ def compute_model(done, ht, at, form_n=5, h2h=None, ha_adj=0.0, aa_adj=0.0):
     _, _, a_aa, a_ad, a_gf, a_ga, a_rec = st_team(at)
     bh, ba, fh, fa = h_ha * a_ad * avg_h, a_aa * h_hd * avg_a, (h_gf + a_ga) / 2.0, (a_gf + h_ga) / 2.0
     if h2h:
+        wb = max(0.0, 1.0 - w_form - w_h2h)
         hh = sum(m["hg"] if m["home"] == ht else m["ag"] for m in h2h) / len(h2h)
         ha = sum(m["ag"] if m["home"] == ht else m["hg"] for m in h2h) / len(h2h)
-        lh, la = max(0.2, 0.55*bh + 0.30*fh + 0.15*hh + ha_adj), max(0.2, 0.55*ba + 0.30*fa + 0.15*ha + aa_adj)
+        lh = max(0.2, wb * bh + w_form * fh + w_h2h * hh)
+        la = max(0.2, wb * ba + w_form * fa + w_h2h * ha)
     else:
-        lh, la = max(0.2, 0.70*bh + 0.30*fh + ha_adj), max(0.2, 0.70*ba + 0.30*fa + aa_adj)
+        wb = max(0.0, 1.0 - w_form)
+        lh = max(0.2, wb * bh + w_form * fh)
+        la = max(0.2, wb * ba + w_form * fa)
     mat, hw, dr, aw, o25, btts, bsc, bp = [], 0.0, 0.0, 0.0, 0.0, 0.0, (0, 0), -1.0
     for h in range(9):
         ph = math.exp(-lh) * (lh**h) / math.factorial(h)
@@ -92,11 +96,16 @@ def ev_mm(mat, g, adj, body=True, fh=True):
     return w + ex * adj - (1.0 - w - ex)
 
 with st.sidebar:
-    st.header("Settings")
+    st.header("Settings & Model Weights")
     token = st.text_input("API Token", value=get_token(), type="password", key="sb_tok").strip()
     season = st.number_input("Season", 2020, 2030, 2026, 1, key="sb_yr")
     form_n = st.slider("Current Form Games", 3, 10, 5, key="sb_fn")
     prev_yr = st.slider("H2H Past Seasons", 0, 3, 2, key="sb_py")
+    st.divider()
+    form_pct = st.slider("Current Form Weight (%)", 0, 60, 30, 5, key="sb_wf")
+    h2h_pct = st.slider("H2H History Weight (%)", 0, 40, 15, 5, key="sb_wh")
+    base_pct = max(0, 100 - form_pct - h2h_pct)
+    st.caption(f"အလေးချိန် အချိုး: Season **{base_pct}%** | Form **{form_pct}%** | H2H **{h2h_pct}%**")
 
 if not token:
     st.info("ဘယ်ဘက် Sidebar (>> ခလုတ်) ကိုဖွင့်ပြီး API Token ထည့်ပါ သို့မဟုတ် Secrets ထဲတွင် ထည့်ထားပါ။")
@@ -118,7 +127,7 @@ with t_daily:
                     if m["date"] >= str(tdate) and m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED"): ndates.append(m["date"])
                 for m in [x for x in am if x["date"] == str(tdate)]:
                     if dm:
-                        rd = compute_model(dm, m["home"], m["away"], int(form_n))
+                        rd = compute_model(dm, m["home"], m["away"], int(form_n), None, form_pct/100.0, h2h_pct/100.0)
                         tp, tprob = max([(f"{m['home']} (1)", rd["hw"]), ("Draw (X)", rd["dr"]), (f"{m['away']} (2)", rd["aw"])], key=lambda x: x[1])
                         if tprob * 100 >= mprob:
                             picks.append({"League": lc, "Time": m["utc"][11:16], "Match": f"{m['home']} vs {m['away']}", "Top Pick": tp, "Win %": round(tprob*100, 1), "xG": f"{rd['lh']:.2f}-{rd['la']:.2f}", "O2.5 %": f"{rd['o25']*100:.1f}%", "Score": f"{rd['bsc'][0]}-{rd['bsc'][1]}"})
@@ -154,9 +163,6 @@ with t_single:
             ht = c1.selectbox("Home Team", teams, 0, key="s_ht")
             at = c2.selectbox("Away Team", teams, 1 if len(teams) > 1 else 0, key="s_at")
         if ht != at:
-            n1, n2 = st.columns(2)
-            ha_adj = n1.slider(f"{ht} Injury/News xG", -0.30, 0.20, 0.0, 0.05, key="s_ha")
-            aa_adj = n2.slider(f"{at} Injury/News xG", -0.30, 0.20, 0.0, 0.05, key="s_aa")
             hmap = {m["id"] or f"{m['date']}_{m['home']}": m for m in done if {m["home"], m["away"]} == {ht, at}}
             pid = next((m["id"] for m in all_m if {m["home"], m["away"]} == {ht, at} and m["id"]), None)
             if pid:
@@ -165,7 +171,3 @@ with t_single:
                         if m["status"] == "FINISHED" and m["hg"] is not None: hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
                 except Exception: pass
             for y in range(used_yr - 1, used_yr - int(prev_yr) - 1, -1):
-                try:
-                    for m in clean_list(get_matches(token, code, y)):
-                        if m["status"] == "FINISHED" and m["hg"] is not None and {m["home"], m["away"]} == {ht, at}: hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
-                except Exception: pass
