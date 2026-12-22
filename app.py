@@ -69,7 +69,7 @@ def clean_list(raw: list) -> list:
     return res
 
 
-def load_league_season(token: str, code: str, season: int):
+def load_season_auto(token: str, code: str, season: int):
     all_m = clean_list(get_matches(token, code, season))
     done = [m for m in all_m if m["status"] == "FINISHED" and m["hg"] is not None]
     if not done and season > 2020:
@@ -90,25 +90,28 @@ def parse_mm(text: str):
     return None
 
 
+def team_stats(done: list, t: str, form_n: int, avg_h: float, avg_a: float):
+    hg = [m["hg"] for m in done if m["home"] == t]
+    hga = [m["ag"] for m in done if m["home"] == t]
+    ag = [m["ag"] for m in done if m["away"] == t]
+    aga = [m["hg"] for m in done if m["away"] == t]
+    rec = [m for m in done if m["home"] == t or m["away"] == t][-form_n:]
+    gf = sum(m["hg"] if m["home"] == t else m["ag"] for m in rec) / max(len(rec), 1)
+    ga = sum(m["ag"] if m["home"] == t else m["hg"] for m in rec) / max(len(rec), 1)
+    ha = sum(hg) / len(hg) / avg_h if hg else 1.0
+    hd = sum(hga) / len(hga) / avg_a if hga else 1.0
+    aa = sum(ag) / len(ag) / avg_a if ag else 1.0
+    ad = sum(aga) / len(aga) / avg_h if aga else 1.0
+    return ha, hd, aa, ad, gf, ga, rec
+
+
 def compute_model(done: list, home_team: str, away_team: str, form_n: int = 5, h2h: list = None, h_adj: float = 0.0, a_adj: float = 0.0):
     avg_h = max(sum(m["hg"] for m in done) / len(done), 0.2)
     avg_a = max(sum(m["ag"] for m in done) / len(done), 0.2)
-
-    def stats(t):
-        hg = [m["hg"] for m in done if m["home"] == t]
-        hga = [m["ag"] for m in done if m["home"] == t]
-        ag = [m["ag"] for m in done if m["away"] == t]
-        aga = [m["hg"] for m in done if m["away"] == t]
-        rec = [m for m in done if m["home"] == t or m["away"] == t][-form_n:]
-        gf = sum(m["hg"] if m["home"] == t else m["ag"] for m in rec) / max(len(rec), 1)
-        ga = sum(m["ag"] if m["home"] == t else m["hg"] for m in rec) / max(len(rec), 1)
-        return (sum(hg) / len(hg) / avg_h if hg else 1.0), (sum(hga) / len(hga) / avg_a if hga else 1.0), (sum(ag) / len(ag) / avg_a if ag else 1.0), (sum(aga) / len(aga) / avg_h if aga else 1.0), gf, ga, rec
-
-    h_ha, h_hd, _, _, h_gf, h_ga, h_rec = stats(home_team)
-    _, _, a_aa, a_ad, a_gf, a_ga, a_rec = stats(away_team)
+    h_ha, h_hd, _, _, h_gf, h_ga, h_rec = team_stats(done, home_team, form_n, avg_h, avg_a)
+    _, _, a_aa, a_ad, a_gf, a_ga, a_rec = team_stats(done, away_team, form_n, avg_h, avg_a)
     base_h, base_a = h_ha * a_ad * avg_h, a_aa * h_hd * avg_a
     form_h, form_a = (h_gf + a_ga) / 2.0, (a_gf + h_ga) / 2.0
-
     if h2h:
         h2h_h = sum(m["hg"] if m["home"] == home_team else m["ag"] for m in h2h) / len(h2h)
         h2h_a = sum(m["ag"] if m["home"] == home_team else m["hg"] for m in h2h) / len(h2h)
@@ -139,7 +142,6 @@ def compute_model(done: list, home_team: str, away_team: str, form_n: int = 5, h
                 o25 += p
             if h > 0 and a > 0:
                 btts += p
-
     tot_p = hw + dr + aw
     matrix = [(h, a, p / tot_p) for h, a, p in matrix]
     return {"hw": hw / tot_p, "dr": dr / tot_p, "aw": aw / tot_p, "o25": o25 / tot_p, "btts": btts / tot_p, "best_sc": best_sc, "best_p": best_p / tot_p, "lam_h": lam_h, "lam_a": lam_a, "matrix": matrix, "h_gf": h_gf, "h_ga": h_ga, "a_gf": a_gf, "a_ga": a_ga, "h_rec": h_rec, "a_rec": a_rec}
@@ -157,62 +159,50 @@ def eval_mm_total(matrix: list, goals: int, adj: float) -> float:
     return ow + ex * adj - (1.0 - ow - ex)
 
 
-def render_daily_tab(token: str, season: int, form_n: int):
-    st.subheader("League 6 ခုလုံး တစ်နေ့စာ နိုင်ခြေအမြင့်ဆုံး ပွဲစဉ်များ (Daily Summary)")
-    d_col1, d_col2 = st.columns(2)
-    target_date = d_col1.date_input("ရက်စွဲ ရွေးချယ်ပါ (Date)", value=datetime.date.today())
-    min_prob = d_col2.slider("အနည်းဆုံး နိုင်ခြေ % စစ်ထုတ်ရန်", 35, 80, 45, 5)
+def show_odds_tables(res: dict, home_team: str, away_team: str):
+    st.subheader("3. ကြေးအတက်အကျ ခွဲခြမ်းစိတ်ဖြာမှု (Odds Movement Analysis Table)")
+    fav_team = st.radio("Favorite (အပေါ်သင်း)", [home_team, away_team], horizontal=True)
+    dog_team = away_team if fav_team == home_team else home_team
+    fh = fav_team == home_team
 
-    if st.button("League 6 ခုလုံး စကင်ဖတ်ပြီး တွက်ချက်မည်", type="primary"):
-        daily_picks = []
-        next_dates = []
-        prog = st.progress(0)
-        league_items = list(LEAGUES.items())
-        for idx, (l_name, l_code) in enumerate(league_items):
-            try:
-                all_l, done_l, _ = load_league_season(token, l_code, int(season))
-                day_m = [m for m in all_l if m["date"] == str(target_date)]
-                for m in all_l:
-                    if m["date"] >= str(target_date) and m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED"):
-                        next_dates.append(m["date"])
-                if done_l and day_m:
-                    for m in day_m:
-                        r_day = compute_model(done_l, m["home"], m["away"], form_n=form_n)
-                        probs = [(f"{m['home']} (Home)", r_day["hw"]), ("Draw", r_day["dr"]), (f"{m['away']} (Away)", r_day["aw"])]
-                        top_pick, top_p = max(probs, key=lambda x: x[1])
-                        if top_p * 100 >= min_prob:
-                            b_h, b_a = r_day["best_sc"]
-                            daily_picks.append({"League": l_code, "Time (UTC)": m["utc"][11:16], "Status": m["status"], "Match": f"{m['home']} vs {m['away']}", "Top Pick": top_pick, "Win Prob %": round(top_p * 100, 1), "xG": f"{r_day['lam_h']:.2f} - {r_day['lam_a']:.2f}", "Over 2.5 %": f"{r_day['o25'] * 100:.1f}%", "BTTS %": f"{r_day['btts'] * 100:.1f}%", "Best Score": f"{b_h}-{b_a}"})
-            except Exception as exc:
-                st.caption(f"{l_code}: {exc}")
-            prog.progress((idx + 1) / len(league_items))
-            time.sleep(0.2)
+    mc1, mc2, mc3, mc4 = st.columns(4)
+    open_body = mc1.text_input("ဘော်ဒီ ဖွင့်ကြေး (Opening)", "1-50")
+    curr_body = mc2.text_input("ဘော်ဒီ လက်ရှိကြေး (Current)", "1+20")
+    open_tot = mc3.text_input("ဂိုးပေါင်း ဖွင့်ကြေး (Opening)", "2+50")
+    curr_tot = mc4.text_input("ဂိုးပေါင်း လက်ရှိကြေး (Current)", "3-40")
 
-        if daily_picks:
-            daily_picks.sort(key=lambda x: x["Win Prob %"], reverse=True)
-            st.success(f"{target_date} အတွက် နိုင်ခြေ {min_prob}% အထက် ပွဲစဉ် {len(daily_picks)} ပွဲ တွေ့ရှိပါသည်။")
-            st.table(daily_picks)
-        else:
-            hint = f" (အနီးဆုံး ပွဲစဉ်ရှိသည့်ရက်: {min(next_dates)})" if next_dates else ""
-            st.warning(f"{target_date} ရက်စွဲတွင် ကိုက်ညီသော ပွဲစဉ် မတွေ့ပါ{hint}။ Date ကို ပြောင်း၍ ပြန်နှိပ်ကြည့်ပါ။")
+    move_rows = []
+    ob_p, cb_p = parse_mm(open_body), parse_mm(curr_body)
+    if ob_p and cb_p:
+        oev_b = eval_mm_body(res["matrix"], fh, ob_p[0], ob_p[1])
+        cev_b = eval_mm_body(res["matrix"], fh, cb_p[0], cb_p[1])
+        diff_b = (cb_p[0] + cb_p[1]) - (ob_p[0] + ob_p[1])
+        trend_b = f"ကြေးမာလာ (Money on {fav_team})" if diff_b > 0 else (f"ကြေးပျော့သွား (Money on {dog_team})" if diff_b < 0 else "ကြေးငြိမ်")
+        move_rows.append({"Market": f"ဘော်ဒီ ({fav_team})", "Opening -> Current": f"{open_body.strip()} -> {curr_body.strip()}", "ကြေးလားရာ": trend_b, "အပေါ် EV ပြောင်းလဲမှု": f"{oev_b * 100:+.1f}% -> {cev_b * 100:+.1f}%", "အောက် EV ပြောင်းလဲမှု": f"{-oev_b * 100:+.1f}% -> {-cev_b * 100:+.1f}%", "Model Pick": f"{fav_team} (အပေါ်)" if cev_b >= 0 else f"{dog_team} (အောက်)"})
 
+    ot_p, ct_p = parse_mm(open_tot), parse_mm(curr_tot)
+    if ot_p and ct_p:
+        oev_t = eval_mm_total(res["matrix"], ot_p[0], ot_p[1])
+        cev_t = eval_mm_total(res["matrix"], ct_p[0], ct_p[1])
+        diff_t = (ct_p[0] + ct_p[1]) - (ot_p[0] + ot_p[1])
+        trend_t = "ဂိုးပေါ်ကြေးတက် (Over)" if diff_t > 0 else ("ဂိုးပေါ်ကြေးကျ (Under)" if diff_t < 0 else "ကြေးငြိမ်")
+        move_rows.append({"Market": "ဂိုးပေါင်း (Total)", "Opening -> Current": f"{open_tot.strip()} -> {curr_tot.strip()}", "ကြေးလားရာ": trend_t, "အပေါ် EV ပြောင်းလဲမှု": f"{oev_t * 100:+.1f}% -> {cev_t * 100:+.1f}%", "အောက် EV ပြောင်းလဲမှု": f"{-oev_t * 100:+.1f}% -> {-cev_t * 100:+.1f}%", "Model Pick": "ဂိုးပေါ် (Over)" if cev_t >= 0 else "ဂိုးအောက် (Under)"})
 
-def render_single_tab(token: str, season: int, form_n: int, prev_yr: int):
-    league_name = st.selectbox("Select League", list(LEAGUES.keys()))
-    code = LEAGUES[league_name]
-    try:
-        with st.spinner("Fetching league data..."):
-            all_m, done, used_yr = load_league_season(token, code, int(season))
-    except Exception as e:
-        st.error(f"API Error: {e}")
-        return
+    st.table(move_rows if move_rows else [{"Warning": "မြန်မာကြေး ပုံစံမှားနေပါသည်။ (=, 1-50, 1+20, 2+50 ပုံစံ ရိုက်ပါ)"}])
 
-    upcoming = [m for m in all_m if m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED")]
-    if not done:
-        st.warning("ပြီးဆုံးပြီးသော ပွဲစဉ် မတွေ့သေးပါ။ Sidebar တွင် Season ပြောင်းကြည့်ပါ။")
-        return
+    st.markdown("**နိုင်ငံတကာ 1X2 Odds Movement Table**")
+    oc1, oc2, oc3 = st.columns(3)
+    oh = oc1.number_input("Home Open Odds", 1.01, 50.0, 2.15, 0.05)
+    ch = oc1.number_input("Home Current Odds", 1.01, 50.0, 1.95, 0.05)
+    od = oc2.number_input("Draw Open Odds", 1.01, 50.0, 3.40, 0.05)
+    cd = oc2.number_input("Draw Current Odds", 1.01, 50.0, 3.55, 0.05)
+    oa = oc3.number_input("Away Open Odds", 1.01, 50.0, 3.50, 0.05)
+    ca = oc3.number_input("Away Current Odds", 1.01, 50.0, 3.90, 0.05)
 
-    teams = sorted({m["home"] for m in done} | {m["away"] for m in done})
-    st.success(f"{league_name} (Season {used_yr}) — ပြီးဆုံးပြီး {len(done)} ပွဲ | ကစားရန်ကျန်/Live {len(upcoming)} ပွဲ")
+    imp_o = [1.0 / oh, 1.0 / od, 1.0 / oa]
+    fo_h, fo_d, fo_a = [x / sum(imp_o) for x in imp_o]
+    imp_c = [1.0 / ch, 1.0 / cd, 1.0 / ca]
+    fc_h, fc_d, fc_a = [x / sum(imp_c) for x in imp_c]
 
-    st.subheader("1. Current Match Information")
+    st.table([
+        {"Outcome": f"{home_team} (1)", "Odds Move": f"{oh:.2f} -> {ch:.2f} ({ch - oh:+.2f})", "Market Implied %": f"{fo_h * 100:.1f}% -> {fc_h * 100:.1f}%", "Model %": f"{res['hw'] * 100:.1f}%", "Model Edge": f"{(res['hw'] - fc_h) * 100:+.1f}%"},
