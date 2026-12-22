@@ -29,19 +29,19 @@ def get_token() -> str:
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def fetch_matches(token: str, code: str, season: int) -> list:
+def fetch_comp_matches(token: str, code: str, season: int) -> list:
     host = ".".join(["api", "football-data", "org"])
     url = f"https://{host}/v4/competitions/{code}/matches"
-    r = requests.get(url, headers={"X-Auth-Token": token}, params={"season": season, "status": "FINISHED"}, timeout=15)
+    r = requests.get(url, headers={"X-Auth-Token": token}, params={"season": season}, timeout=15)
     r.raise_for_status()
     return r.json().get("matches", [])
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def fetch_team_history(token: str, team_id: int) -> list:
+def fetch_match_h2h(token: str, match_id: int) -> list:
     host = ".".join(["api", "football-data", "org"])
-    url = f"https://{host}/v4/teams/{team_id}/matches"
-    r = requests.get(url, headers={"X-Auth-Token": token}, params={"status": "FINISHED", "limit": 100}, timeout=15)
+    url = f"https://{host}/v4/matches/{match_id}/head2head"
+    r = requests.get(url, headers={"X-Auth-Token": token}, params={"limit": 50}, timeout=15)
     r.raise_for_status()
     return r.json().get("matches", [])
 
@@ -56,27 +56,26 @@ def parse_line(text: str):
     return int(m.group(1)), (1 if m.group(2) == "+" else -1) * (int(m.group(3)) / 100.0)
 
 
-def parse_raw_matches(raw_list: list) -> list:
-    parsed = []
+def normalize_matches(raw_list: list) -> list:
+    out = []
     for m in raw_list:
         ft = m.get("score", {}).get("fullTime", {})
         hg, ag = ft.get("home"), ft.get("away")
-        h_obj, a_obj = m.get("homeTeam", {}), m.get("awayTeam", {})
-        ht, at = h_obj.get("name"), a_obj.get("name")
-        if hg is not None and ag is not None and ht and at:
-            parsed.append({
+        ht = m.get("homeTeam", {}).get("name")
+        at = m.get("awayTeam", {}).get("name")
+        if ht and at:
+            out.append({
                 "id": m.get("id"),
                 "date": str(m.get("utcDate", ""))[:10],
+                "status": m.get("status", ""),
                 "comp": m.get("competition", {}).get("name", ""),
-                "home_id": h_obj.get("id"),
-                "away_id": a_obj.get("id"),
                 "home": ht,
                 "away": at,
-                "hg": int(hg),
-                "ag": int(ag),
+                "hg": int(hg) if hg is not None else None,
+                "ag": int(ag) if ag is not None else None,
             })
-    parsed.sort(key=lambda x: x["date"])
-    return parsed
+    out.sort(key=lambda x: x["date"])
+    return out
 
 
 with st.sidebar:
@@ -93,24 +92,17 @@ if not api_token:
 
 try:
     with st.spinner("Loading match data..."):
-        raw_matches = fetch_matches(api_token, league_code, int(season))
+        all_season_matches = normalize_matches(fetch_comp_matches(api_token, league_code, int(season)))
 except Exception as e:
     st.error(f"API Error: {e}")
     st.stop()
 
-games = parse_raw_matches(raw_matches)
+games = [g for g in all_season_matches if g["status"] == "FINISHED" and g["hg"] is not None and g["ag"] is not None]
 if not games:
     st.warning("ပြီးဆုံးပြီးသော ပွဲစဉ် မတွေ့သေးပါ။ Season ကို 2025 ပြောင်းကြည့်ပါ။")
     st.stop()
 
-team_ids = {}
-for g in games:
-    if g["home_id"]:
-        team_ids[g["home"]] = g["home_id"]
-    if g["away_id"]:
-        team_ids[g["away"]] = g["away_id"]
-
-teams = sorted(team_ids.keys())
+teams = sorted({g["home"] for g in games} | {g["away"] for g in games})
 st.success(f"{league_code} ({int(season)}) — စုစုပေါင်း {len(games)} ပွဲ (နောက်ဆုံးရက်စွဲ: {games[-1]['date']})")
 
 c1, c2 = st.columns(2)
@@ -120,28 +112,30 @@ if home_team == away_team:
     st.warning("မတူညီသော အသင်းနှစ်သင်းကို ရွေးချယ်ပါ။")
     st.stop()
 
-h2h_dict = {}
-for g in games:
-    if {g["home"], g["away"]} == {home_team, away_team}:
-        h2h_dict[g.get("id") or f"{g['date']}_{g['home']}"] = g
+# သမိုင်းကြောင်း H2H စုစည်းခြင်း (head2head endpoint + ယခင်ရာသီများ)
+h2h_map = {}
+pair_matches = [g for g in all_season_matches if {g["home"], g["away"]} == {home_team, away_team}]
+for g in pair_matches:
+    if g["status"] == "FINISHED" and g["hg"] is not None:
+        h2h_map[g["id"] or f"{g['date']}_{g['home']}"] = g
+
+if pair_matches and pair_matches[-1].get("id"):
+    try:
+        for g in normalize_matches(fetch_match_h2h(api_token, pair_matches[-1]["id"])):
+            if g["status"] == "FINISHED" and g["hg"] is not None:
+                h2h_map[g["id"] or f"{g['date']}_{g['home']}"] = g
+    except Exception:
+        pass
 
 for y in range(int(season) - 1, int(season) - int(past_seasons) - 1, -1):
     try:
-        for g in parse_raw_matches(fetch_matches(api_token, league_code, y)):
-            if {g["home"], g["away"]} == {home_team, away_team}:
-                h2h_dict[g.get("id") or f"{g['date']}_{g['home']}"] = g
+        for g in normalize_matches(fetch_comp_matches(api_token, league_code, y)):
+            if g["status"] == "FINISHED" and g["hg"] is not None and {g["home"], g["away"]} == {home_team, away_team}:
+                h2h_map[g["id"] or f"{g['date']}_{g['home']}"] = g
     except Exception:
         pass
 
-if team_ids.get(home_team):
-    try:
-        for g in parse_raw_matches(fetch_team_history(api_token, team_ids[home_team])):
-            if {g["home"], g["away"]} == {home_team, away_team}:
-                h2h_dict[g.get("id") or f"{g['date']}_{g['home']}"] = g
-    except Exception:
-        pass
-
-h2h = sorted(h2h_dict.values(), key=lambda x: x["date"])
+h2h = sorted(h2h_map.values(), key=lambda x: x["date"])
 
 st.subheader("၁။ မြန်မာကြေး နှင့် အသင်းသတင်း")
 m1, m2, m3 = st.columns(3)
@@ -259,11 +253,3 @@ if tp:
         "Side A": f"ဂိုးပေါ်: EV {oev * 100:+.1f}% (နိုင် {ow * 100:.1f}%)",
         "Exact %": f"{tex * 100:.1f}%",
         "Side B": f"ဂိုးအောက်: EV {-oev * 100:+.1f}% (နိုင် {uw * 100:.1f}%)",
-        "Pick": "ဂိုးပေါ် (Over)" if oev >= 0 else "ဂိုးအောက် (Under)",
-    })
-else:
-    st.warning("ဂိုးပေါင်းကြေး ပုံစံမှားနေပါသည်။ `2+60` သို့မဟုတ် `3-40` ဟု ရိုက်ပါ။")
-
-if odds_rows:
-    st.table(odds_rows)
-
