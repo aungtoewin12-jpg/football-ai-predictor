@@ -146,6 +146,47 @@ def eval_mm_total(matrix: list, goals: int, adj: float) -> float:
     return ow + ex * adj - (1.0 - ow - ex)
 
 
+def render_daily_tab(token: str, season: int, form_n: int):
+    st.subheader("League 6 ခုလုံး တစ်နေ့စာ နိုင်ခြေအမြင့်ဆုံး ပွဲစဉ်များ (Daily Summary)")
+    d_col1, d_col2 = st.columns(2)
+    target_date = d_col1.date_input("ရက်စွဲ ရွေးချယ်ပါ (Date)", value=datetime.date.today())
+    min_prob = d_col2.slider("အနည်းဆုံး နိုင်ခြေ % စစ်ထုတ်ရန်", 35, 80, 45, 5)
+
+    if st.button("League 6 ခုလုံး စကင်ဖတ်ပြီး တွက်ချက်မည်", type="primary"):
+        daily_picks = []
+        next_dates = []
+        prog = st.progress(0)
+        league_items = list(LEAGUES.items())
+        for idx, (l_name, l_code) in enumerate(league_items):
+            try:
+                all_l = clean_list(get_matches(token, l_code, int(season)))
+                done_l = [m for m in all_l if m["status"] == "FINISHED" and m["hg"] is not None]
+                day_m = [m for m in all_l if m["date"] == str(target_date)]
+                for m in all_l:
+                    if m["date"] >= str(target_date) and m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED"):
+                        next_dates.append(m["date"])
+                if done_l and day_m:
+                    for m in day_m:
+                        r_day = compute_model(done_l, m["home"], m["away"], form_n=form_n)
+                        probs = [(f"{m['home']} (Home)", r_day["hw"]), ("Draw", r_day["dr"]), (f"{m['away']} (Away)", r_day["aw"])]
+                        top_pick, top_p = max(probs, key=lambda x: x[1])
+                        if top_p * 100 >= min_prob:
+                            b_h, b_a = r_day["best_sc"]
+                            daily_picks.append({"League": l_code, "Time (UTC)": m["utc"][11:16], "Status": m["status"], "Match": f"{m['home']} vs {m['away']}", "Top Pick": top_pick, "Win Prob %": round(top_p * 100, 1), "xG": f"{r_day['lam_h']:.2f} - {r_day['lam_a']:.2f}", "Over 2.5 %": f"{r_day['o25'] * 100:.1f}%", "BTTS %": f"{r_day['btts'] * 100:.1f}%", "Best Score": f"{b_h}-{b_a}"})
+            except Exception as exc:
+                st.caption(f"{l_code}: {exc}")
+            prog.progress((idx + 1) / len(league_items))
+            time.sleep(0.2)
+
+        if daily_picks:
+            daily_picks.sort(key=lambda x: x["Win Prob %"], reverse=True)
+            st.success(f"{target_date} အတွက် နိုင်ခြေ {min_prob}% အထက် ပွဲစဉ် {len(daily_picks)} ပွဲ တွေ့ရှိပါသည်။")
+            st.table(daily_picks)
+        else:
+            hint = f" (အနီးဆုံး ပွဲစဉ်ရှိသည့်ရက်: {min(next_dates)})" if next_dates else ""
+            st.warning(f"{target_date} ရက်စွဲတွင် ကိုက်ညီသော ပွဲစဉ် မတွေ့ပါ{hint}။ Date ကို ပြောင်း၍ ပြန်နှိပ်ကြည့်ပါ။")
+
+
 with st.sidebar:
     st.header("Dashboard Settings")
     token = st.text_input("API Token", value=get_token(), type="password").strip()
@@ -158,6 +199,9 @@ if not token:
     st.stop()
 
 tab_single, tab_daily = st.tabs(["Single Match & Odds Movement (ကြေးပြောင်း Analysis)", "Daily Top Picks (League 6 ခု စုစည်းမှု)"])
+
+with tab_daily:
+    render_daily_tab(token, int(season), int(form_n))
 
 with tab_single:
     league_name = st.selectbox("Select League", list(LEAGUES.keys()))
@@ -176,54 +220,3 @@ with tab_single:
         st.stop()
 
     teams = sorted({m["home"] for m in done} | {m["away"] for m in done})
-    st.success(f"{league_name} ({int(season)}) — ပြီးဆုံးပြီး {len(done)} ပွဲ | ကစားရန်ကျန်/Live {len(upcoming)} ပွဲ")
-
-    st.subheader("1. Current Match Information")
-    fix_labels = ["Manual Team Selection (ကိုယ်တိုင်ရွေးမည်)"] + [f"MD {m['md']} | {m['date']} {m['utc'][11:16]} UTC ({m['status']}) — {m['home']} vs {m['away']}" for m in upcoming[:30]]
-    picked_fix = st.selectbox("Upcoming / Live Fixtures", fix_labels)
-    if picked_fix != fix_labels[0]:
-        sel_m = upcoming[fix_labels.index(picked_fix) - 1]
-        home_team, away_team = sel_m["home"], sel_m["away"]
-        st.info(f"Matchday {sel_m['md']} | Date: {sel_m['date']} | Kickoff: {sel_m['utc'][11:16]} UTC | Status: {sel_m['status']}")
-    else:
-        c1, c2 = st.columns(2)
-        home_team = c1.selectbox("Home Team", teams, index=0)
-        away_team = c2.selectbox("Away Team", teams, index=1 if len(teams) > 1 else 0)
-
-    if home_team == away_team:
-        st.warning("မတူညီသော အသင်းနှစ်သင်းကို ရွေးချယ်ပါ။")
-        st.stop()
-
-    n1, n2 = st.columns(2)
-    h_adj = n1.slider(f"{home_team} Team News / Injury xG", -0.30, 0.20, 0.0, 0.05)
-    a_adj = n2.slider(f"{away_team} Team News / Injury xG", -0.30, 0.20, 0.0, 0.05)
-
-    h2h_map = {m["id"] or f"{m['date']}_{m['home']}": m for m in done if {m["home"], m["away"]} == {home_team, away_team}}
-    pair_id = next((m["id"] for m in all_m if {m["home"], m["away"]} == {home_team, away_team} and m["id"]), None)
-    if pair_id:
-        try:
-            for m in clean_list(get_h2h(token, pair_id)):
-                if m["status"] == "FINISHED" and m["hg"] is not None:
-                    h2h_map[m["id"] or f"{m['date']}_{m['home']}"] = m
-        except Exception:
-            pass
-    for y in range(int(season) - 1, int(season) - int(prev_yr) - 1, -1):
-        try:
-            for m in clean_list(get_matches(token, code, y)):
-                if m["status"] == "FINISHED" and m["hg"] is not None and {m["home"], m["away"]} == {home_team, away_team}:
-                    h2h_map[m["id"] or f"{m['date']}_{m['home']}"] = m
-        except Exception:
-            pass
-    h2h = sorted(h2h_map.values(), key=lambda x: x["date"])
-
-    res = compute_model(done, home_team, away_team, form_n=form_n, h2h=h2h, h_adj=h_adj, a_adj=a_adj)
-
-    st.subheader("2. Potential Winning Result (AI Prediction)")
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric(f"{home_team} Win", f"{res['hw'] * 100:.1f}%")
-    k2.metric("Draw", f"{res['dr'] * 100:.1f}%")
-    k3.metric(f"{away_team} Win", f"{res['aw'] * 100:.1f}%")
-    sc_h, sc_a = res["best_sc"]
-    k4.metric("Most Likely Score", f"{sc_h} - {sc_a} ({res['best_p'] * 100:.1f}%)")
-
-    g1, g2, g3, g4 = st.columns(4)
