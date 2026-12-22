@@ -91,6 +91,36 @@ def ev_mm(mat, g, adj, body=True, fh=True):
     ex = sum(p for h, a, p in mat if (((h-a) if fh else (a-h)) if body else (h+a)) == g)
     return w + ex * adj - (1.0 - w - ex)
 
+def daily_page(token, season, form_n):
+    st.subheader("League 6 ခုလုံး တစ်နေ့စာ နိုင်ခြေအမြင့်ဆုံး ပွဲစဉ်များ")
+    dc1, dc2 = st.columns(2)
+    tdate = dc1.date_input("ရက်စွဲ ရွေးချယ်ပါ (Date)", value=datetime.date.today(), key="d_dt")
+    mprob = dc2.slider("အနည်းဆုံး နိုင်ခြေ %", 35, 80, 45, 5, key="d_mp")
+    if st.button("League 6 ခုလုံး စကင်ဖတ်ပြီး တွက်ချက်မည်", type="primary", key="d_bt"):
+        picks = []
+        ndates = []
+        prog = st.progress(0)
+        for i, (ln, lc) in enumerate(LEAGUES.items()):
+            try:
+                am, dm, _ = load_auto(token, lc, int(season))
+                for m in am:
+                    if m["date"] >= str(tdate) and m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED"): ndates.append(m["date"])
+                for m in [x for x in am if x["date"] == str(tdate)]:
+                    if dm:
+                        rd = compute_model(dm, m["home"], m["away"], int(form_n))
+                        tp, tprob = max([(f"{m['home']} (1)", rd["hw"]), ("Draw (X)", rd["dr"]), (f"{m['away']} (2)", rd["aw"])], key=lambda x: x[1])
+                        if tprob * 100 >= mprob:
+                            picks.append({"League": lc, "Time": m["utc"][11:16], "Match": f"{m['home']} vs {m['away']}", "Top Pick": tp, "Win %": round(tprob*100, 1), "xG": f"{rd['lh']:.2f}-{rd['la']:.2f}", "O2.5 %": f"{rd['o25']*100:.1f}%", "Score": f"{rd['bsc'][0]}-{rd['bsc'][1]}"})
+            except Exception as e:
+                st.caption(f"{lc}: {e}")
+            prog.progress((i + 1) / len(LEAGUES))
+            time.sleep(0.15)
+        if picks:
+            picks.sort(key=lambda x: x["Win %"], reverse=True)
+            st.table(picks)
+        else:
+            st.warning(f"{tdate} တွင် ပွဲစဉ် မတွေ့ပါ" + (f" (အနီးဆုံးရက်စွဲ: {min(ndates)})" if ndates else ""))
+
 with st.sidebar:
     st.header("Settings")
     token = st.text_input("API Token", value=get_token(), type="password", key="sb_tok").strip()
@@ -103,6 +133,9 @@ if not token:
     st.stop()
 
 t_single, t_daily = st.tabs(["Single Match & Odds Movement", "Daily Top Picks (League 6 ခု စုစည်းမှု)"])
+
+with t_daily:
+    daily_page(token, int(season), int(form_n))
 
 with t_single:
     lname = st.selectbox("Select League", list(LEAGUES.keys()), key="s_lg")
@@ -139,22 +172,3 @@ with t_single:
             for y in range(used_yr - 1, used_yr - int(prev_yr) - 1, -1):
                 try:
                     for m in clean_list(get_matches(token, code, y)):
-                        if m["status"] == "FINISHED" and m["hg"] is not None and {m["home"], m["away"]} == {ht, at}: hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
-                except Exception: pass
-            h2h = sorted(hmap.values(), key=lambda x: x["date"])
-            res = compute_model(done, ht, at, int(form_n), h2h, ha_adj, aa_adj)
-            st.subheader("2. Potential Winning Result")
-            k1, k2, k3, k4 = st.columns(4)
-            k1.metric(f"{ht} Win", f"{res['hw']*100:.1f}%"); k2.metric("Draw", f"{res['dr']*100:.1f}%"); k3.metric(f"{at} Win", f"{res['aw']*100:.1f}%"); k4.metric("Best Score", f"{res['bsc'][0]}-{res['bsc'][1]} ({res['bp']*100:.1f}%)")
-            g1, g2, g3, g4 = st.columns(4)
-            g1.metric("Over 2.5", f"{res['o25']*100:.1f}%"); g2.metric("Under 2.5", f"{(1-res['o25'])*100:.1f}%"); g3.metric("BTTS Yes", f"{res['btts']*100:.1f}%"); g4.metric("BTTS No", f"{(1-res['btts'])*100:.1f}%")
-            st.caption(f"xG: {ht} {res['lh']:.2f} - {res['la']:.2f} {at}")
-            st.subheader("3. Odds Movement Analysis Table")
-            fav = st.radio("Favorite (အပေါ်သင်း)", [ht, at], horizontal=True, key="s_fv")
-            dog, fh = (at if fav == ht else ht), (fav == ht)
-            mc1, mc2, mc3, mc4 = st.columns(4)
-            ob, cb, ot, ct = mc1.text_input("ဘော်ဒီ ဖွင့်ကြေး", "1-50", key="s_ob"), mc2.text_input("ဘော်ဒီ လက်ရှိကြေး", "1+20", key="s_cb"), mc3.text_input("ဂိုးပေါင်း ဖွင့်ကြေး", "2+50", key="s_ot"), mc4.text_input("ဂိုးပေါင်း လက်ရှိကြေး", "3-40", key="s_ct")
-            mrows = []
-            obp, cbp, otp, ctp = parse_mm(ob), parse_mm(cb), parse_mm(ot), parse_mm(ct)
-            if obp and cbp:
-                eb1, eb2, db = ev_mm(res["mat"], obp[0], obp[1], True, fh), ev_mm(res["mat"], cbp[0], cbp[1], True, fh), (cbp[0]+cbp[1]) - (obp[0]+obp[1])
