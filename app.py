@@ -85,7 +85,7 @@ with st.sidebar:
     league_code = LEAGUES[st.selectbox("League", list(LEAGUES.keys()))]
     season = st.number_input("Season", min_value=2020, max_value=2030, value=2026, step=1)
     form_n = st.slider("Current Form (Last N Games)", 3, 10, 5)
-    past_seasons = st.slider("H2H ယခင်ရာသီ အရေအတွက် (API Quota ချွေတာရန်)", 0, 5, 3)
+    past_seasons = st.slider("H2H ယခင်ရာသီ အရေအတွက်", 0, 5, 3)
 
 if not api_token:
     st.info("ဘယ်ဘက် Sidebar (>> ခလုတ်) ကိုဖွင့်ပြီး API Token ထည့်ပါ သို့မဟုတ် Secrets ထဲတွင် ထည့်ထားပါ။")
@@ -120,7 +120,6 @@ if home_team == away_team:
     st.warning("မတူညီသော အသင်းနှစ်သင်းကို ရွေးချယ်ပါ။")
     st.stop()
 
-# သမိုင်းကြောင်း H2H စုစည်းခြင်း (ယခုရာသီ + ယခင်ရာသီများ + အသင်းသမိုင်း)
 h2h_dict = {}
 for g in games:
     if {g["home"], g["away"]} == {home_team, away_team}:
@@ -159,6 +158,7 @@ a_news = n2.slider(f"{away_team} News xG (ဒဏ်ရာရ - / လူစုံ
 avg_h = max(sum(g["hg"] for g in games) / len(games), 0.2)
 avg_a = max(sum(g["ag"] for g in games) / len(games), 0.2)
 
+
 def team_xg_stats(team):
     hg = [g["hg"] for g in games if g["home"] == team]
     hga = [g["ag"] for g in games if g["home"] == team]
@@ -172,6 +172,7 @@ def team_xg_stats(team):
     gf = sum(g["hg"] if g["home"] == team else g["ag"] for g in recent) / max(len(recent), 1)
     ga = sum(g["ag"] if g["home"] == team else g["hg"] for g in recent) / max(len(recent), 1)
     return ha, hd, aa, ad, gf, ga, recent
+
 
 h_ha, h_hd, _, _, h_gf, h_ga, h_rec = team_xg_stats(home_team)
 _, _, a_aa, a_ad, a_gf, a_ga, a_rec = team_xg_stats(away_team)
@@ -261,3 +262,4 @@ if tp:
         "Market": f"ဂိုးပေါင်း ({total_str.strip()})",
         "အပေါ် / ဂိုးပေါ်": f"ဂိုးပေါ်: EV {oev * 100:+.1f}% (နိုင် {ow * 100:.1f}%)",
         "ကြေးတိကျ %": f"{tex * 100:.1f}%",
+        "အောက် / ဂိုးအောက်": f"ဂိုးအောက်: EV {-oev * 100:+.1f}% (နိုင် {uw * 100:.1f}%)",
