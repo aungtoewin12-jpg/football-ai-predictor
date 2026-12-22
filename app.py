@@ -243,4 +243,4 @@ if odds_rows:
 
 st.subheader(f"၄။ Current Form (နောက်ဆုံး {form_n} ပွဲ)")
 f1, f2 = st.columns(2)
-for col, team, rec in ((f1, home_team, h_rec), (f2, away_team, a_rec)):
+f1.markdown(f"**{home_team}**")
