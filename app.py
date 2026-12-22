@@ -102,6 +102,17 @@ if not token:
     st.info("ဘယ်ဘက် Sidebar (>> ခလုတ်) ကိုဖွင့်ပြီး API Token ထည့်ပါ သို့မဟုတ် Secrets ထဲတွင် ထည့်ထားပါ။")
     st.stop()
 
+with st.sidebar:
+    st.header("Settings")
+    token = st.text_input("API Token", value=get_token(), type="password").strip()
+    season = st.number_input("Season", 2020, 2030, 2026, 1)
+    form_n = st.slider("Current Form Games", 3, 10, 5)
+    prev_yr = st.slider("H2H Past Seasons", 0, 3, 2)
+
+if not token:
+    st.info("ဘယ်ဘက် Sidebar (>> ခလုတ်) ကိုဖွင့်ပြီး API Token ထည့်ပါ သို့မဟုတ် Secrets ထဲတွင် ထည့်ထားပါ။")
+    st.stop()
+
 t_single, t_daily = st.tabs(["Single Match & Odds Movement", "Daily Top Picks (League 6 ခု စုစည်းမှု)"])
 
 with t_single:
@@ -134,20 +145,30 @@ with t_single:
             if pid:
                 try:
                     for m in clean_list(get_h2h(token, pid)):
-                        if m["status"] == "FINISHED" and m["hg"] is not None: hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
-                except Exception: pass
+                        if m["status"] == "FINISHED" and m["hg"] is not None:
+                            hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
+                except Exception:
+                    pass
             for y in range(used_yr - 1, used_yr - int(prev_yr) - 1, -1):
                 try:
                     for m in clean_list(get_matches(token, code, y)):
-                        if m["status"] == "FINISHED" and m["hg"] is not None and {m["home"], m["away"]} == {ht, at}: hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
-                except Exception: pass
+                        if m["status"] == "FINISHED" and m["hg"] is not None and {m["home"], m["away"]} == {ht, at}:
+                            hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
+                except Exception:
+                    pass
             h2h = sorted(hmap.values(), key=lambda x: x["date"])
             res = compute_model(done, ht, at, int(form_n), h2h, ha_adj, aa_adj)
             st.subheader("2. Potential Winning Result")
             k1, k2, k3, k4 = st.columns(4)
-            k1.metric(f"{ht} Win", f"{res['hw']*100:.1f}%"); k2.metric("Draw", f"{res['dr']*100:.1f}%"); k3.metric(f"{at} Win", f"{res['aw']*100:.1f}%"); k4.metric("Best Score", f"{res['bsc'][0]}-{res['bsc'][1]} ({res['bp']*100:.1f}%)")
+            k1.metric(f"{ht} Win", f"{res['hw']*100:.1f}%")
+            k2.metric("Draw", f"{res['dr']*100:.1f}%")
+            k3.metric(f"{at} Win", f"{res['aw']*100:.1f}%")
+            k4.metric("Best Score", f"{res['bsc'][0]}-{res['bsc'][1]} ({res['bp']*100:.1f}%)")
             g1, g2, g3, g4 = st.columns(4)
-            g1.metric("Over 2.5", f"{res['o25']*100:.1f}%"); g2.metric("Under 2.5", f"{(1-res['o25'])*100:.1f}%"); g3.metric("BTTS Yes", f"{res['btts']*100:.1f}%"); g4.metric("BTTS No", f"{(1-res['btts'])*100:.1f}%")
+            g1.metric("Over 2.5", f"{res['o25']*100:.1f}%")
+            g2.metric("Under 2.5", f"{(1-res['o25'])*100:.1f}%")
+            g3.metric("BTTS Yes", f"{res['btts']*100:.1f}%")
+            g4.metric("BTTS No", f"{(1-res['btts'])*100:.1f}%")
             st.caption(f"xG: {ht} {res['lh']:.2f} - {res['la']:.2f} {at}")
             st.subheader("3. Odds Movement Analysis Table")
             fav = st.radio("Favorite (အပေါ်သင်း)", [ht, at], horizontal=True)
@@ -158,7 +179,7 @@ with t_single:
             obp, cbp, otp, ctp = parse_mm(ob), parse_mm(cb), parse_mm(ot), parse_mm(ct)
             if obp and cbp:
                 eb1, eb2, db = ev_mm(res["mat"], obp[0], obp[1], True, fh), ev_mm(res["mat"], cbp[0], cbp[1], True, fh), (cbp[0]+cbp[1]) - (obp[0]+obp[1])
-                                mrows.append({"Market": f"ဘော်ဒီ ({fav})", "Open -> Curr": f"{ob} -> {cb}", "Trend": f"ကြေးမာလာ ({fav})" if db > 0 else (f"ကြေးပျော့သွား ({dog})" if db < 0 else "ကြေးငြိမ်"), "အပေါ် EV": f"{eb1*100:+.1f}% -> {eb2*100:+.1f}%", "အောက် EV": f"{-eb1*100:+.1f}% -> {-eb2*100:+.1f}%", "Pick": f"{fav} (အပေါ်)" if eb2 >= 0 else f"{dog} (အောက်)"})
+                mrows.append({"Market": f"ဘော်ဒီ ({fav})", "Open -> Curr": f"{ob} -> {cb}", "Trend": f"ကြေးမာလာ ({fav})" if db > 0 else (f"ကြေးပျော့သွား ({dog})" if db < 0 else "ကြေးငြိမ်"), "အပေါ် EV": f"{eb1*100:+.1f}% -> {eb2*100:+.1f}%", "အောက် EV": f"{-eb1*100:+.1f}% -> {-eb2*100:+.1f}%", "Pick": f"{fav} (အပေါ်)" if eb2 >= 0 else f"{dog} (အောက်)"})
             if otp and ctp:
                 et1, et2, dt = ev_mm(res["mat"], otp[0], otp[1], False), ev_mm(res["mat"], ctp[0], ctp[1], False), (ctp[0]+ctp[1]) - (otp[0]+otp[1])
                 mrows.append({"Market": "ဂိုးပေါင်း", "Open -> Curr": f"{ot} -> {ct}", "Trend": "ဂိုးပေါ်တက် (Over)" if dt > 0 else ("ဂိုးပေါ်ကျ (Under)" if dt < 0 else "ကြေးငြိမ်"), "အပေါ် EV": f"{et1*100:+.1f}% -> {et2*100:+.1f}%", "အောက် EV": f"{-et1*100:+.1f}% -> {-et2*100:+.1f}%", "Pick": "ဂိုးပေါ် (Over)" if et2 >= 0 else "ဂိုးအောက် (Under)"})
@@ -172,12 +193,17 @@ with t_single:
             st.table([{"Outcome": f"{ht} (1)", "Move": f"{oh:.2f}->{ch:.2f}", "Implied %": f"{fo[0]*100:.1f}%->{fc[0]*100:.1f}%", "Model %": f"{res['hw']*100:.1f}%", "Edge": f"{(res['hw']-fc[0])*100:+.1f}%"}, {"Outcome": "Draw (X)", "Move": f"{od:.2f}->{cd:.2f}", "Implied %": f"{fo[1]*100:.1f}%->{fc[1]*100:.1f}%", "Model %": f"{res['dr']*100:.1f}%", "Edge": f"{(res['dr']-fc[1])*100:+.1f}%"}, {"Outcome": f"{at} (2)", "Move": f"{oa:.2f}->{ca:.2f}", "Implied %": f"{fo[2]*100:.1f}%->{fc[2]*100:.1f}%", "Model %": f"{res['aw']*100:.1f}%", "Edge": f"{(res['aw']-fc[2])*100:+.1f}%"}])
             st.subheader(f"4. Current Team Form (Last {form_n} Matches)")
             f1, f2 = st.columns(2)
-            f1.markdown(f"**{ht}** (GF: `{res['h_gf']:.2f}` | GA: `{res['h_ga']:.2f}`)"); f1.table([{"Date": m["date"], "Match": f"{m['home']} vs {m['away']}", "Score": f"{m['hg']}-{m['ag']}"} for m in reversed(res["h_rec"])])
-            f2.markdown(f"**{at}** (GF: `{res['a_gf']:.2f}` | GA: `{res['a_ga']:.2f}`)"); f2.table([{"Date": m["date"], "Match": f"{m['home']} vs {m['away']}", "Score": f"{m['hg']}-{m['ag']}"} for m in reversed(res["a_rec"])])
+            f1.markdown(f"**{ht}** (GF: `{res['h_gf']:.2f}` | GA: `{res['h_ga']:.2f}`)")
+            f1.table([{"Date": m["date"], "Match": f"{m['home']} vs {m['away']}", "Score": f"{m['hg']}-{m['ag']}"} for m in reversed(res["h_rec"])])
+            f2.markdown(f"**{at}** (GF: `{res['a_gf']:.2f}` | GA: `{res['a_ga']:.2f}`)")
+            f2.table([{"Date": m["date"], "Match": f"{m['home']} vs {m['away']}", "Score": f"{m['hg']}-{m['ag']}"} for m in reversed(res["a_rec"])])
             st.subheader(f"5. Head-to-Head History ({len(h2h)} Matches)")
             hwc = sum(1 for m in h2h if (m["home"] == ht and m["hg"] > m["ag"]) or (m["away"] == ht and m["ag"] > m["hg"]))
             awc = sum(1 for m in h2h if (m["home"] == at and m["hg"] > m["ag"]) or (m["away"] == at and m["ag"] > m["hg"]))
-            s1, s2, s3 = st.columns(3); s1.metric(f"{ht} Wins", hwc); s2.metric("Draws", len(h2h)-hwc-awc); s3.metric(f"{at} Wins", awc)
+            s1, s2, s3 = st.columns(3)
+            s1.metric(f"{ht} Wins", hwc)
+            s2.metric("Draws", len(h2h)-hwc-awc)
+            s3.metric(f"{at} Wins", awc)
             st.table([{"Date": m["date"], "Comp": m["comp"] or code, "Home": m["home"], "Score": f"{m['hg']}-{m['ag']}", "Away": m["away"]} for m in reversed(h2h)] if h2h else [{"Info": "မှတ်တမ်း မတွေ့သေးပါ"}])
 
 with t_daily:
@@ -218,9 +244,5 @@ with t_daily:
             time.sleep(0.15)
         if picks:
             picks.sort(key=lambda x: x["Win %"], reverse=True)
-            st.success(f"{tdate} အတွက် နိုင်ခြေ {mprob}% အထက် ပွဲစဉ် {len(picks)} ပွဲ တွေ့ရှိပါသည်။")
-            st.table(picks)
-        else:
-            hint = f" (အနီးဆုံး ပွဲစဉ်ရှိသည့်ရက်စွဲ: {min(ndates)})" if ndates else ""
-            st.warning(f"{tdate} တွင် ကိုက်ညီသော ပွဲစဉ် မတွေ့ပါ{hint}")
+
 
