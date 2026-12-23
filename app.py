@@ -69,12 +69,10 @@ def compute_model(done, ht, at, form_n=5, h2h=None, w_form=0.30, w_h2h=0.15):
         wb = max(0.0, 1.0 - w_form - w_h2h)
         hh = sum(m["hg"] if m["home"] == ht else m["ag"] for m in h2h) / len(h2h)
         ha = sum(m["ag"] if m["home"] == ht else m["hg"] for m in h2h) / len(h2h)
-        lh = max(0.2, wb * bh + w_form * fh + w_h2h * hh)
-        la = max(0.2, wb * ba + w_form * fa + w_h2h * ha)
+        lh, la = max(0.2, wb * bh + w_form * fh + w_h2h * hh), max(0.2, wb * ba + w_form * fa + w_h2h * ha)
     else:
         wb = max(0.0, 1.0 - w_form)
-        lh = max(0.2, wb * bh + w_form * fh)
-        la = max(0.2, wb * ba + w_form * fa)
+        lh, la = max(0.2, wb * bh + w_form * fh), max(0.2, wb * ba + w_form * fa)
     mat, hw, dr, aw, o25, btts, bsc, bp = [], 0.0, 0.0, 0.0, 0.0, 0.0, (0, 0), -1.0
     for h in range(9):
         ph = math.exp(-lh) * (lh**h) / math.factorial(h)
