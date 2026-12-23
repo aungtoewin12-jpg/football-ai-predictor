@@ -40,7 +40,7 @@ def get_leagues(token: str) -> list:
                 "name": lg["name"],
                 "type": lg.get("type", ""),
                 "country": ct.get("name") or "World",
-                "seasons": sorted(seasons, reverse=True) if seasons else,
+                "seasons": sorted(seasons, reverse=True) if seasons else list((2026, 2025)),
             })
     out.sort(key=lambda x: (x["country"], x["name"]))
     return out
