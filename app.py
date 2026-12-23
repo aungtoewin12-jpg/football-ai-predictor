@@ -179,7 +179,46 @@ with t_daily:
     dc1, dc2, dc3 = st.columns([1, 1, 1.2])
     tdate = dc1.date_input("ရက်စွဲ (Date)", value=datetime.date.today(), key="d_dt")
     mprob = dc2.slider("အနည်းဆုံး နိုင်ခြေ %", 40, 80, 55, 5, key="d_mp")
-    max_lgs = dc3.slider("စကင်ဖတ်မည့် League အရေအတွက် (API ချွေတာရန်)", 3, 25, 10, 1, key="d_ml")
+    max_lgs = dc3.slider("စကင်ဖတ်မည့် League အရေအတွက်", 3, 25, 10, 1, key="d_ml")
 
     if st.button("တစ်နေ့စာ ကမ္ဘာ့ပွဲစဉ်များ စကင်ဖတ်မည်", type="primary", key="d_bt"):
         try:
+            with st.spinner(f"{tdate} အတွက် ကမ္ဘာ့ပွဲစဉ်များ ရှာဖွေနေပါသည်..."):
+                day_all = get_date_fixtures(token, str(tdate))
+        except Exception as e:
+            st.error(f"API Error: {e}")
+            st.stop()
+
+        if not day_all:
+            st.warning(f"{tdate} ရက်စွဲတွင် ပွဲစဉ် မတွေ့ပါ။")
+        else:
+            st.info(f"{tdate} တွင် ပွဲစဉ်စုစုပေါင်း {len(day_all)} ပွဲ တွေ့ရှိပါသည်။")
+            lg_pairs, seen = [], set()
+            for m in day_all:
+                key = (m["league_id"], m["season"])
+                if m["league_id"] and m["season"] and key not in seen:
+                    seen.add(key)
+                    lg_pairs.append(key)
+                if len(lg_pairs) >= max_lgs:
+                    break
+            picks, prog = [], st.progress(0)
+            for idx, (lid, syr) in enumerate(lg_pairs):
+                try:
+                    l_m = get_league_fixtures(token, int(lid), int(syr))
+                    done_l = [x for x in l_m if x["done"]]
+                    if len(done_l) >= 10:
+                        for m in [x for x in day_all if x["league_id"] == lid]:
+                            rd = compute_model(done_l, m["home"], m["away"], int(form_n), None, wf_pct/100.0, wh_pct/100.0)
+                            tp, tprob = max([(f"{m['home']} (1)", rd["hw"]), ("Draw (X)", rd["dr"]), (f"{m['away']} (2)", rd["aw"])], key=lambda x: x[1])
+                            if tprob * 100 >= mprob:
+                                bh, ba = rd["bsc"]
+                                picks.append({"Country": m["country"], "League": m["league"], "Time": m["utc"][11:16], "Match": f"{m['home']} vs {m['away']}", "Top Pick": tp, "Win %": round(tprob * 100, 1), "xG": f"{rd['lh']:.2f}-{rd['la']:.2f}", "O2.5 %": f"{rd['o25']*100:.1f}%", "Score": f"{bh}-{ba}"})
+                except Exception:
+                    pass
+                prog.progress((idx + 1) / len(lg_pairs))
+            if picks:
+                picks.sort(key=lambda x: x["Win %"], reverse=True)
+                st.table(picks)
+            else:
+                st.warning(f"နိုင်ခြေ {mprob}% အထက် ပွဲစဉ် မတွေ့သေးပါ။")
+
