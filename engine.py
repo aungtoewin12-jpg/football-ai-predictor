@@ -215,4 +215,4 @@ def compute_model(done: list, ht: str, at: str, form_n: int = 5, h2h: list = Non
         "lh": lh, "la": la, "mat": [(h, a, p / tp) for h, a, p in mat],
         "h_gf": h_gf, "h_ga": h_ga, "a_gf": a_gf, "a_ga": a_ga,
         "h_rec": h_rec, "a_rec": a_rec,
-    } 
+    }
