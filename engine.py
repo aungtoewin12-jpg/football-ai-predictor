@@ -40,41 +40,9 @@ def get_leagues(token: str) -> list:
                 "name": lg["name"],
                 "type": lg.get("type", ""),
                 "country": ct.get("name") or "World",
-                "seasons": sorted(seasons, reverse=True) or,
+                "seasons": sorted(seasons, reverse=True) if seasons else,
             })
     out.sort(key=lambda x: (x["country"], x["name"]))
-    return out
-
-@st.cache_data(ttl=3600, show_spinner=False)
-def get_league_fixtures(token: str, league_id: int, season: int) -> list:
-    raw = _api_get(token, "fixtures", {"league": league_id, "season": season})
-    return clean_fixtures(raw)
-
-@st.cache_data(ttl=3600, show_spinner=False)
-def get_date_fixtures(token: str, date_str: str) -> list:
-    raw = _api_get(token, "fixtures", {"date": date_str})
-    return clean_fixtures(raw)
-
-@st.cache_data(ttl=86400, show_spinner=False)
-def get_h2h_fixtures(token: str, h_id: int, a_id: int) -> list:
-    raw = _api_get(token, "fixtures/headtohead", {"h2h": f"{h_id}-{a_id}", "last": 20})
-    return [m for m in clean_fixtures(raw) if m["done"]]
-
-@st.cache_data(ttl=1800, show_spinner=False)
-def get_fixture_odds(token: str, fixture_id: int) -> dict:
-    raw = _api_get(token, "odds", {"fixture": fixture_id})
-    if not raw:
-        return {}
-    bks = raw[0].get("bookmakers", [])
-    if not bks:
-        return {}
-    out = {"bookmaker": bks[0].get("name", "Market")}
-    for bet in bks[0].get("bets", []):
-        if bet.get("id") == 1 or "Match Winner" in str(bet.get("name", "")):
-            vals = {v.get("value"): float(v.get("odd")) for v in bet.get("values", []) if v.get("odd")}
-            if {"Home", "Draw", "Away"} <= vals.keys():
-                out["1x2"] = (vals["Home"], vals["Draw"], vals["Away"])
-                break
     return out
 
 def clean_fixtures(raw: list) -> list:
@@ -112,6 +80,35 @@ def clean_fixtures(raw: list) -> list:
             })
     res.sort(key=lambda x: x["utc"])
     return res
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_league_fixtures(token: str, league_id: int, season: int) -> list:
+    return clean_fixtures(_api_get(token, "fixtures", {"league": league_id, "season": season}))
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_date_fixtures(token: str, date_str: str) -> list:
+    return clean_fixtures(_api_get(token, "fixtures", {"date": date_str}))
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_h2h_fixtures(token: str, h_id: int, a_id: int) -> list:
+    return [m for m in clean_fixtures(_api_get(token, "fixtures/headtohead", {"h2h": f"{h_id}-{a_id}", "last": 20})) if m["done"]]
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def get_fixture_odds(token: str, fixture_id: int) -> dict:
+    raw = _api_get(token, "odds", {"fixture": fixture_id})
+    if not raw:
+        return {}
+    bks = raw[0].get("bookmakers", [])
+    if not bks:
+        return {}
+    out = {"bookmaker": bks[0].get("name", "Market")}
+    for bet in bks[0].get("bets", []):
+        if bet.get("id") == 1 or "Match Winner" in str(bet.get("name", "")):
+            vals = {v.get("value"): float(v.get("odd")) for v in bet.get("values", []) if v.get("odd")}
+            if {"Home", "Draw", "Away"} <= vals.keys():
+                out["1x2"] = (vals["Home"], vals["Draw"], vals["Away"])
+                break
+    return out
 
 def parse_mm(text: str):
     s = text.strip().replace(" ", "")
