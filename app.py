@@ -6,6 +6,13 @@ from engine import LEAGUES, compute_model, eval_ah, fair_mm_line, get_h2h_list, 
 st.set_page_config(page_title="Football Pro Dashboard (12 Leagues)", layout="wide")
 st.title("Football Pro Analysis & Advanced Odds Dashboard")
 
+st.session_state.setdefault("sb_hb", 1.03)
+st.session_state.setdefault("sb_dc", -0.05)
+
+def apply_preset(hb_val: float, dc_val: float):
+    st.session_state["sb_hb"] = hb_val
+    st.session_state["sb_dc"] = dc_val
+
 with st.sidebar:
     st.header("Settings & Odds Calibration")
     token = st.text_input("Football-Data API Token", value=get_token(), type="password", key="sb_tok").strip()
@@ -15,8 +22,15 @@ with st.sidebar:
     st.divider()
     wf_pct = st.slider("Form Weight (%)", 0, 60, 30, 5, key="sb_wf")
     wh_pct = st.slider("H2H Weight (%)", 0, 40, 15, 5, key="sb_wh")
-    h_boost = st.slider("Home Advantage Factor", 0.95, 1.15, 1.03, 0.01, key="sb_hb")
-    dc_rho = st.slider("Dixon-Coles Draw Adj (ρ)", -0.15, 0.05, -0.05, 0.01, key="sb_dc")
+    st.caption("Quick Match Presets (တစ်ချက်နှိပ် ချိန်ညှိရန်)")
+    p1, p2 = st.columns(2)
+    p1.button("Normal", on_click=apply_preset, args=(1.03, -0.05), use_container_width=True)
+    p2.button("Neutral", on_click=apply_preset, args=(1.00, -0.05), use_container_width=True)
+    p3, p4 = st.columns(2)
+    p3.button("Strong Home", on_click=apply_preset, args=(1.08, -0.04), use_container_width=True)
+    p4.button("Tight Derby", on_click=apply_preset, args=(1.02, -0.10), use_container_width=True)
+    h_boost = st.slider("Home Advantage Factor", 0.95, 1.15, step=0.01, key="sb_hb")
+    dc_rho = st.slider("Dixon-Coles Draw Adj (ρ)", -0.15, 0.05, step=0.01, key="sb_dc")
     st.caption(f"Weights: Season {max(0, 100 - wf_pct - wh_pct)}% | Form {wf_pct}% | H2H {wh_pct}%")
 
 if not token:
@@ -114,7 +128,7 @@ with t_single:
     st.caption(f"xG: {ht} {res['lh']:.2f} - {res['la']:.2f} {at} | Home Boost: {h_boost:.2f} | Dixon-Coles ρ: {dc_rho:.2f}")
 
     st.subheader("3. အသေးစိတ် ကြေးတွက်ချက်မှု နှင့် ကြေးပြောင်း Analysis")
-    m_key = f"{code}_{ht}_{at}_{form_n}_{wf_pct}_{wh_pct}"
+    m_key = f"{code}_{ht}_{at}_{form_n}_{wf_pct}_{wh_pct}_{h_boost}_{dc_rho}"
     def_fav_idx = 0 if res["hw"] >= res["aw"] else 1
     fav = st.radio("Favorite (အပေါ်သင်း)", [ht, at], index=def_fav_idx, horizontal=True, key=f"fv_{m_key}")
     dog, fh = (at if fav == ht else ht), (fav == ht)
@@ -162,17 +176,4 @@ with t_single:
             "အပေါ် EV Move": f"{st_ot['ev']*100:+.1f}% -> {st_ct['ev']*100:+.1f}%",
             "Pick (Stake %)": f"{pick_t} ({st_ct['kelly']*100:.1f}%)",
         })
-
-    st.table(detail_rows if detail_rows else [{"Info": "မြန်မာကြေး ပုံစံ (=, 1-50, 1+20, 2+50) ရိုက်ပါ"}])
-
-    st.markdown("**နိုင်ငံတကာ 1X2 & Asian Handicap (AH) တွက်ချက်မှု (Auto-Updated per Match)**")
-    fair_oh = round(min(50.0, max(1.05, 1.0 / max(res["hw"], 0.02))), 2)
-    fair_od = round(min(50.0, max(1.05, 1.0 / max(res["dr"], 0.02))), 2)
-    fair_oa = round(min(50.0, max(1.05, 1.0 / max(res["aw"], 0.02))), 2)
-    ah_opts = [-2.0, -1.75, -1.5, -1.25, -1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5]
-    xg_diff = res["la"] - res["lh"]
-    best_ah_idx = min(range(len(ah_opts)), key=lambda idx: abs(ah_opts[idx] - round(xg_diff * 4) / 4))
-
-    oc1, oc2, oc3, oc4 = st.columns(4)
-    oh = oc1.number_input("Home Open", 1.01, 50.0, fair_oh, 0.05, key=f"oh_{m_key}")
-    ch = oc1.number_input("Home Curr", 1.01, 50.0, fair_oh, 0.05, key=f"ch_{m_key}")
+ 
