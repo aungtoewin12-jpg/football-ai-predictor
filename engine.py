@@ -4,115 +4,79 @@ import re
 import requests
 import streamlit as st
 
+LEAGUES = {
+    "England — Premier League (PL)": "PL",
+    "England — Championship (ELC)": "ELC",
+    "Spain — La Liga (PD)": "PD",
+    "Germany — Bundesliga (BL1)": "BL1",
+    "Italy — Serie A (SA)": "SA",
+    "France — Ligue 1 (FL1)": "FL1",
+    "Netherlands — Eredivisie (DED)": "DED",
+    "Portugal — Primeira Liga (PPL)": "PPL",
+    "UEFA — Champions League (CL)": "CL",
+    "Brazil — Serie A (BSA)": "BSA",
+    "UEFA — European Championship (EC)": "EC",
+    "FIFA — World Cup (WC)": "WC",
+}
+
 def get_token():
-    for k in ("API_FOOTBALL_KEY", "API_SPORTS_KEY", "FOOTBALL_API_KEY", "FOOTBALL_DATA_API_TOKEN"):
+    for k in ("FOOTBALL_DATA_API_TOKEN", "FOOTBALL_DATA_TOKEN", "API_TOKEN"):
         try:
             if k in st.secrets:
                 val = str(st.secrets[k]).strip().strip('"').strip("'")
-                if len(val) >= 20:
+                if len(val) >= 15:
                     return val
         except Exception:
             pass
         val = os.environ.get(k, "").strip().strip('"').strip("'")
-        if len(val) >= 20:
+        if len(val) >= 15:
             return val
     return ""
 
-
-def _api_get(token: str, path: str, params: dict) -> list:
-    host = ".".join(["v3", "football", "api-sports", "io"])
-    r = requests.get(f"https://{host}/{path}", headers={"x-apisports-key": token}, params=params, timeout=15)
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_matches(token: str, code: str, season: int) -> list:
+    host = ".".join(["api", "football-data", "org"])
+    r = requests.get(f"https://{host}/v4/competitions/{code}/matches", headers={"X-Auth-Token": token}, params={"season": season}, timeout=15)
     r.raise_for_status()
-    data = r.json()
-    errs = data.get("errors")
-    if errs:
-        msg = ", ".join(f"{k}: {v}" for k, v in errs.items()) if isinstance(errs, dict) else str(errs)
-        raise RuntimeError(msg)
-    return data.get("response", [])
+    return r.json().get("matches", [])
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def get_leagues(token: str) -> list:
-    raw = _api_get(token, "leagues", {})
-    out = []
-    for item in raw:
-        lg = item.get("league", {})
-        ct = item.get("country", {})
-        seasons = [s.get("year") for s in item.get("seasons", []) if s.get("year")]
-        if lg.get("id") and lg.get("name"):
-            out.append({
-                "id": int(lg["id"]),
-                "name": lg["name"],
-                "type": lg.get("type", ""),
-                "country": ct.get("name") or "World",
-                "seasons": sorted(seasons, reverse=True) if seasons else list((2026, 2025)),
-            })
-    out.sort(key=lambda x: (x["country"], x["name"]))
-    return out
+def get_h2h(token: str, match_id: int) -> list:
+    host = ".".join(["api", "football-data", "org"])
+    r = requests.get(f"https://{host}/v4/matches/{match_id}/head2head", headers={"X-Auth-Token": token}, params={"limit": 30}, timeout=15)
+    r.raise_for_status()
+    return r.json().get("matches", [])
 
-def clean_fixtures(raw: list) -> list:
+def clean_list(raw: list) -> list:
     res = []
-    done_st = {"FT", "AET", "PEN"}
-    live_st = {"NS", "TBD", "1H", "HT", "2H", "ET", "P", "LIVE"}
-    for item in raw:
-        fx = item.get("fixture", {})
-        lg = item.get("league", {})
-        tm = item.get("teams", {})
-        gl = item.get("goals", {})
-        st_short = fx.get("status", {}).get("short", "")
-        ht = tm.get("home", {}).get("name")
-        at = tm.get("away", {}).get("name")
+    for m in raw:
+        ft = m.get("score", {}).get("fullTime", {})
+        ht, at = m.get("homeTeam", {}).get("name"), m.get("awayTeam", {}).get("name")
         if ht and at:
-            hg, ag = gl.get("home"), gl.get("away")
             res.append({
-                "id": fx.get("id"),
-                "utc": str(fx.get("date", "")),
-                "date": str(fx.get("date", ""))[:10],
-                "status": st_short,
-                "done": st_short in done_st and hg is not None and ag is not None,
-                "upcoming": st_short in live_st,
-                "round": lg.get("round", "-"),
-                "league_id": lg.get("id"),
-                "league": lg.get("name", ""),
-                "country": lg.get("country", ""),
-                "season": lg.get("season"),
-                "home_id": tm.get("home", {}).get("id"),
-                "away_id": tm.get("away", {}).get("id"),
+                "id": m.get("id"),
+                "utc": str(m.get("utcDate", "")),
+                "date": str(m.get("utcDate", ""))[:10],
+                "status": m.get("status", ""),
+                "md": m.get("matchday", "-"),
+                "comp": m.get("competition", {}).get("name", ""),
                 "home": ht,
                 "away": at,
-                "hg": int(hg) if hg is not None else None,
-                "ag": int(ag) if ag is not None else None,
+                "hg": int(ft["home"]) if ft.get("home") is not None else None,
+                "ag": int(ft["away"]) if ft.get("away") is not None else None,
             })
     res.sort(key=lambda x: x["utc"])
     return res
 
-@st.cache_data(ttl=3600, show_spinner=False)
-def get_league_fixtures(token: str, league_id: int, season: int) -> list:
-    return clean_fixtures(_api_get(token, "fixtures", {"league": league_id, "season": season}))
-
-@st.cache_data(ttl=3600, show_spinner=False)
-def get_date_fixtures(token: str, date_str: str) -> list:
-    return clean_fixtures(_api_get(token, "fixtures", {"date": date_str}))
-
-@st.cache_data(ttl=86400, show_spinner=False)
-def get_h2h_fixtures(token: str, h_id: int, a_id: int) -> list:
-    return [m for m in clean_fixtures(_api_get(token, "fixtures/headtohead", {"h2h": f"{h_id}-{a_id}", "last": 20})) if m["done"]]
-
-@st.cache_data(ttl=1800, show_spinner=False)
-def get_fixture_odds(token: str, fixture_id: int) -> dict:
-    raw = _api_get(token, "odds", {"fixture": fixture_id})
-    if not raw:
-        return {}
-    bks = raw[0].get("bookmakers", [])
-    if not bks:
-        return {}
-    out = {"bookmaker": bks[0].get("name", "Market")}
-    for bet in bks[0].get("bets", []):
-        if bet.get("id") == 1 or "Match Winner" in str(bet.get("name", "")):
-            vals = {v.get("value"): float(v.get("odd")) for v in bet.get("values", []) if v.get("odd")}
-            if {"Home", "Draw", "Away"} <= vals.keys():
-                out["1x2"] = (vals["Home"], vals["Draw"], vals["Away"])
-                break
-    return out
+def load_auto(token: str, code: str, season: int):
+    all_m = clean_list(get_matches(token, code, season))
+    done = [m for m in all_m if m["status"] == "FINISHED" and m["hg"] is not None]
+    if not done and season > 2020:
+        alt_m = clean_list(get_matches(token, code, season - 1))
+        alt_done = [m for m in alt_m if m["status"] == "FINISHED" and m["hg"] is not None]
+        if alt_done:
+            return alt_m, alt_done, season - 1
+    return all_m, done, season
 
 def parse_mm(text: str):
     s = text.strip().replace(" ", "")
@@ -125,6 +89,21 @@ def ev_mm(mat: list, g: int, adj: float, body: bool = True, fh: bool = True) -> 
     w = sum(p for h, a, p in mat if (((h - a) if fh else (a - h)) if body else (h + a)) > g)
     ex = sum(p for h, a, p in mat if (((h - a) if fh else (a - h)) if body else (h + a)) == g)
     return w + ex * adj - (1.0 - w - ex)
+
+def get_h2h_list(token: str, code: str, used_yr: int, prev_yr: int, all_m: list, done: list, ht: str, at: str) -> list:
+    hmap = {m["id"] or f"{m['date']}_{m['home']}": m for m in done if {m["home"], m["away"]} == {ht, at}}
+    pid = next((m["id"] for m in all_m if {m["home"], m["away"]} == {ht, at} and m["id"]), None)
+    if pid:
+        try:
+            hmap.update({m["id"] or f"{m['date']}_{m['home']}": m for m in clean_list(get_h2h(token, pid)) if m["status"] == "FINISHED" and m["hg"] is not None})
+        except Exception:
+            pass
+    for y in range(used_yr - 1, used_yr - int(prev_yr) - 1, -1):
+        try:
+            hmap.update({m["id"] or f"{m['date']}_{m['home']}": m for m in clean_list(get_matches(token, code, y)) if m["status"] == "FINISHED" and m["hg"] is not None and {m["home"], m["away"]} == {ht, at}})
+        except Exception:
+            pass
+    return sorted(hmap.values(), key=lambda x: x["date"])
 
 def compute_model(done: list, ht: str, at: str, form_n: int = 5, h2h: list = None, wf: float = 0.30, wh: float = 0.15) -> dict:
     avg_h = max(sum(m["hg"] for m in done) / len(done), 0.2)
