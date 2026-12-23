@@ -135,7 +135,6 @@ with t_single:
         db = (cbp[0] + cbp[1]) - (obp[0] + obp[1])
         trend_b = f"ကြေးမာလာ ({fav})" if db > 0 else (f"ကြေးပျော့သွား ({dog})" if db < 0 else "ကြေးငြိမ်")
         pick_b = f"{fav} (အပေါ်)" if st_cb["ev"] >= 0 else f"{dog} (အောက်)"
-        kelly_b = st_cb["kelly"] if st_cb["ev"] >= 0 else mm_stats(res["mat"], cbp[0], cbp[1], True, fh)["kelly"]
         detail_rows.append({
             "Market": f"ဘော်ဒီ ({fav})",
             "Open -> Curr": f"{ob} -> {cb}",
@@ -143,7 +142,7 @@ with t_single:
             "အပြည့်နိုင် / တစ်ဝက်နိုင်": f"{st_cb['win_full']*100:.1f}% / {st_cb['win_half']*100:.1f}%",
             "ပြား / တစ်ဝက်ရှုံး / အပြည့်ရှုံး": f"{st_cb['push']*100:.1f}% / {st_cb['lose_half']*100:.1f}% / {st_cb['lose_full']*100:.1f}%",
             "အပေါ် EV Move": f"{st_ob['ev']*100:+.1f}% -> {st_cb['ev']*100:+.1f}%",
-            "Pick (Stake %)": f"{pick_b} ({kelly_b*100:.1f}%)",
+            "Pick (Stake %)": f"{pick_b} ({st_cb['kelly']*100:.1f}%)",
         })
 
     if otp and ctp:
@@ -173,3 +172,6 @@ with t_single:
     ah_odds = oc4.number_input("Home AH Odds", 1.05, 10.0, 1.90, 0.05, key="s_aho")
 
     io, ic = [1/oh, 1/od, 1/oa], [1/ch, 1/cd, 1/ca]
+    fo, fc = [x/sum(io) for x in io], [x/sum(ic) for x in ic]
+    ah_res = eval_ah(res["mat"], float(ah_line), float(ah_odds), True)
+    st.table([
