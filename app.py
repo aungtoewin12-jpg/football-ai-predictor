@@ -3,14 +3,24 @@ import datetime, math, os, re, time, requests, streamlit as st
 st.set_page_config(page_title="Football Pro Dashboard", layout="wide")
 st.title("Football Pro Analysis & Odds Movement Dashboard")
 
-LEAGUES = {"England — Premier League (PL)": "PL", "England — Championship (ELC)": "ELC", "Spain — La Liga (PD)": "PD", "Germany — Bundesliga (BL1)": "BL1", "Italy — Serie A (SA)": "SA", "France — Ligue 1 (FL1)": "FL1"}
+LEAGUES = {
+    "England — Premier League (PL)": "PL",
+    "England — Championship (ELC)": "ELC",
+    "Spain — La Liga (PD)": "PD",
+    "Germany — Bundesliga (BL1)": "BL1",
+    "Italy — Serie A (SA)": "SA",
+    "France — Ligue 1 (FL1)": "FL1",
+}
 
 def get_token():
     for k in ("FOOTBALL_DATA_API_TOKEN", "FOOTBALL_DATA_TOKEN", "API_TOKEN"):
         try:
-            if k in st.secrets: return str(st.secrets[k]).strip()
-        except Exception: pass
-        if os.environ.get(k): return os.environ[k].strip()
+            if k in st.secrets:
+                return str(st.secrets[k]).strip()
+        except Exception:
+            pass
+        if os.environ.get(k):
+            return os.environ[k].strip()
     return ""
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -33,7 +43,18 @@ def clean_list(raw):
         ft = m.get("score", {}).get("fullTime", {})
         ht, at = m.get("homeTeam", {}).get("name"), m.get("awayTeam", {}).get("name")
         if ht and at:
-            res.append({"id": m.get("id"), "utc": str(m.get("utcDate", "")), "date": str(m.get("utcDate", ""))[:10], "status": m.get("status", ""), "md": m.get("matchday", "-"), "comp": m.get("competition", {}).get("name", ""), "home": ht, "away": at, "hg": int(ft["home"]) if ft.get("home") is not None else None, "ag": int(ft["away"]) if ft.get("away") is not None else None})
+            res.append({
+                "id": m.get("id"),
+                "utc": str(m.get("utcDate", "")),
+                "date": str(m.get("utcDate", ""))[:10],
+                "status": m.get("status", ""),
+                "md": m.get("matchday", "-"),
+                "comp": m.get("competition", {}).get("name", ""),
+                "home": ht,
+                "away": at,
+                "hg": int(ft["home"]) if ft.get("home") is not None else None,
+                "ag": int(ft["away"]) if ft.get("away") is not None else None,
+            })
     res.sort(key=lambda x: x["utc"])
     return res
 
@@ -43,46 +64,61 @@ def load_auto(token, code, season):
     if not done and season > 2020:
         alt_m = clean_list(get_matches(token, code, season - 1))
         alt_done = [m for m in alt_m if m["status"] == "FINISHED" and m["hg"] is not None]
-        if alt_done: return alt_m, alt_done, season - 1
+        if alt_done:
+            return alt_m, alt_done, season - 1
     return all_m, done, season
 
 def parse_mm(text):
     s = text.strip().replace(" ", "")
-    if s in ("=", "0", "0="): return (0, 0.0)
+    if s in ("=", "0", "0="):
+        return (0, 0.0)
     m = re.fullmatch(r"(\d+)([+-])(\d{1,3})", s)
     return (int(m.group(1)), (1 if m.group(2) == "+" else -1) * (int(m.group(3)) / 100.0)) if m and int(m.group(3)) <= 100 else None
 
 def compute_model(done, ht, at, form_n=5, h2h=None, wf=0.30, wh=0.15):
-    avg_h, avg_a = max(sum(m["hg"] for m in done) / len(done), 0.2), max(sum(m["ag"] for m in done) / len(done), 0.2)
+    avg_h = max(sum(m["hg"] for m in done) / len(done), 0.2)
+    avg_a = max(sum(m["ag"] for m in done) / len(done), 0.2)
     def st_team(t):
-        hg, hga = [m["hg"] for m in done if m["home"] == t], [m["ag"] for m in done if m["home"] == t]
-        ag, aga = [m["ag"] for m in done if m["away"] == t], [m["hg"] for m in done if m["away"] == t]
+        hg = [m["hg"] for m in done if m["home"] == t]
+        hga = [m["ag"] for m in done if m["home"] == t]
+        ag = [m["ag"] for m in done if m["away"] == t]
+        aga = [m["hg"] for m in done if m["away"] == t]
         rec = [m for m in done if m["home"] == t or m["away"] == t][-form_n:]
         gf = sum(m["hg"] if m["home"] == t else m["ag"] for m in rec) / max(len(rec), 1)
         ga = sum(m["ag"] if m["home"] == t else m["hg"] for m in rec) / max(len(rec), 1)
         return (sum(hg)/len(hg)/avg_h if hg else 1.0), (sum(hga)/len(hga)/avg_a if hga else 1.0), (sum(ag)/len(ag)/avg_a if ag else 1.0), (sum(aga)/len(aga)/avg_h if aga else 1.0), gf, ga, rec
     h_ha, h_hd, _, _, h_gf, h_ga, h_rec = st_team(ht)
     _, _, a_aa, a_ad, a_gf, a_ga, a_rec = st_team(at)
-    bh, ba, fh, fa = h_ha * a_ad * avg_h, a_aa * h_hd * avg_a, (h_gf + a_ga) / 2.0, (a_gf + h_ga) / 2.0
+    bh, ba = h_ha * a_ad * avg_h, a_aa * h_hd * avg_a
+    fh, fa = (h_gf + a_ga) / 2.0, (a_gf + h_ga) / 2.0
     if h2h:
         wb = max(0.0, 1.0 - wf - wh)
-        hh, ha = sum(m["hg"] if m["home"] == ht else m["ag"] for m in h2h) / len(h2h), sum(m["ag"] if m["home"] == ht else m["hg"] for m in h2h) / len(h2h)
-        lh, la = max(0.2, wb*bh + wf*fh + wh*hh), max(0.2, wb*ba + wf*fa + wh*ha)
+        hh = sum(m["hg"] if m["home"] == ht else m["ag"] for m in h2h) / len(h2h)
+        ha = sum(m["ag"] if m["home"] == ht else m["hg"] for m in h2h) / len(h2h)
+        lh = max(0.2, wb * bh + wf * fh + wh * hh)
+        la = max(0.2, wb * ba + wf * fa + wh * ha)
     else:
         wb = max(0.0, 1.0 - wf)
-        lh, la = max(0.2, wb*bh + wf*fh), max(0.2, wb*ba + wf*fa)
+        lh = max(0.2, wb * bh + wf * fh)
+        la = max(0.2, wb * ba + wf * fa)
     mat, hw, dr, aw, o25, btts, bsc, bp = [], 0.0, 0.0, 0.0, 0.0, 0.0, (0, 0), -1.0
     for h in range(9):
         ph = math.exp(-lh) * (lh**h) / math.factorial(h)
         for a in range(9):
             p = ph * math.exp(-la) * (la**a) / math.factorial(a)
             mat.append((h, a, p))
-            if p > bp: bsc, bp = (h, a), p
-            if h > a: hw += p
-            elif h == a: dr += p
-            else: aw += p
-            if h + a > 2: o25 += p
-            if h > 0 and a > 0: btts += p
+            if p > bp:
+                bsc, bp = (h, a), p
+            if h > a:
+                hw += p
+            elif h == a:
+                dr += p
+            else:
+                aw += p
+            if h + a > 2:
+                o25 += p
+            if h > 0 and a > 0:
+                btts += p
     tp = hw + dr + aw
     return {"hw": hw/tp, "dr": dr/tp, "aw": aw/tp, "o25": o25/tp, "btts": btts/tp, "bsc": bsc, "bp": bp/tp, "lh": lh, "la": la, "mat": [(h, a, p/tp) for h, a, p in mat], "h_gf": h_gf, "h_ga": h_ga, "a_gf": a_gf, "a_ga": a_ga, "h_rec": h_rec, "a_rec": a_rec}
 
@@ -99,7 +135,7 @@ with st.sidebar:
     prev_yr = st.slider("H2H Past Seasons", 0, 3, 2, key="sb_py")
     wf_pct = st.slider("Form Weight (%)", 0, 60, 30, 5, key="sb_wf")
     wh_pct = st.slider("H2H Weight (%)", 0, 40, 15, 5, key="sb_wh")
-    st.caption(f"Weights: Season {max(0, 100-wf_pct-wh_pct)}% | Form {wf_pct}% | H2H {wh_pct}%")
+    st.caption(f"Weights: Season {max(0, 100 - wf_pct - wh_pct)}% | Form {wf_pct}% | H2H {wh_pct}%")
 
 if not token:
     st.info("ဘယ်ဘက် Sidebar (>> ခလုတ်) ကိုဖွင့်ပြီး API Token ထည့်ပါ။")
@@ -118,7 +154,8 @@ with t_daily:
             try:
                 am, dm, _ = load_auto(token, lc, int(season))
                 for m in am:
-                    if m["date"] >= str(tdate) and m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED"): ndates.append(m["date"])
+                    if m["date"] >= str(tdate) and m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED"):
+                        ndates.append(m["date"])
                 for m in [x for x in am if x["date"] == str(tdate)]:
                     if dm:
                         rd = compute_model(dm, m["home"], m["away"], int(form_n), None, wf_pct/100.0, wh_pct/100.0)
@@ -162,9 +199,3 @@ with t_single:
             if pid:
                 try:
                     for m in clean_list(get_h2h(token, pid)):
-                        if m["status"] == "FINISHED" and m["hg"] is not None: hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
-                except Exception: pass
-            for y in range(used_yr - 1, used_yr - int(prev_yr) - 1, -1):
-                try:
-                    for m in clean_list(get_matches(token, code, y)):
-                        if m["status"] == "FINISHED" and m["hg"] is not None and {m["home"], m["away"]} == {ht, at}: hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
