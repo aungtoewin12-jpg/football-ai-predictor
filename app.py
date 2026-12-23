@@ -174,4 +174,3 @@ with t_single:
     io, ic = [1/oh, 1/od, 1/oa], [1/ch, 1/cd, 1/ca]
     fo, fc = [x/sum(io) for x in io], [x/sum(ic) for x in ic]
     ah_res = eval_ah(res["mat"], float(ah_line), float(ah_odds), True)
-    st.table([
