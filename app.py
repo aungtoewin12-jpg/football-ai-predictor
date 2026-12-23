@@ -114,18 +114,20 @@ with t_single:
     st.caption(f"xG: {ht} {res['lh']:.2f} - {res['la']:.2f} {at} | Home Boost: {h_boost:.2f} | Dixon-Coles ρ: {dc_rho:.2f}")
 
     st.subheader("3. အသေးစိတ် ကြေးတွက်ချက်မှု နှင့် ကြေးပြောင်း Analysis")
-    fav = st.radio("Favorite (အပေါ်သင်း)", [ht, at], horizontal=True, key="s_fv")
+    m_key = f"{code}_{ht}_{at}_{form_n}_{wf_pct}_{wh_pct}"
+    def_fav_idx = 0 if res["hw"] >= res["aw"] else 1
+    fav = st.radio("Favorite (အပေါ်သင်း)", [ht, at], index=def_fav_idx, horizontal=True, key=f"fv_{m_key}")
     dog, fh = (at if fav == ht else ht), (fav == ht)
 
     fair_body = fair_mm_line(res["mat"], True, fh)
     fair_tot = fair_mm_line(res["mat"], False, True)
-    st.info(f"မော်ဒယ်အရ ဖြစ်သင့်သည့် ကြေးအမှန် (Fair Line): ဘော်ဒီ **{fav} {fair_body}** | ဂိုးပေါင်း **{fair_tot}**")
+    st.info(f"ပွဲစဉ်အလိုက် မော်ဒယ် ကြေးအမှန် (Dynamic Fair Line): ဘော်ဒီ **{fav} {fair_body}** | ဂိုးပေါင်း **{fair_tot}**")
 
     mc1, mc2, mc3, mc4 = st.columns(4)
-    ob = mc1.text_input("ဘော်ဒီ ဖွင့်ကြေး", "1-50", key="s_ob")
-    cb = mc2.text_input("ဘော်ဒီ လက်ရှိကြေး", "1+20", key="s_cb")
-    ot = mc3.text_input("ဂိုးပေါင်း ဖွင့်ကြေး", "2+50", key="s_ot")
-    ct = mc4.text_input("ဂိုးပေါင်း လက်ရှိကြေး", "3-40", key="s_ct")
+    ob = mc1.text_input("ဘော်ဒီ ဖွင့်ကြေး", fair_body, key=f"ob_{m_key}_{fh}")
+    cb = mc2.text_input("ဘော်ဒီ လက်ရှိကြေး", fair_body, key=f"cb_{m_key}_{fh}")
+    ot = mc3.text_input("ဂိုးပေါင်း ဖွင့်ကြေး", fair_tot, key=f"ot_{m_key}")
+    ct = mc4.text_input("ဂိုးပေါင်း လက်ရှိကြေး", fair_tot, key=f"ct_{m_key}")
 
     detail_rows = []
     obp, cbp, otp, ctp = parse_mm(ob), parse_mm(cb), parse_mm(ot), parse_mm(ct)
@@ -163,14 +165,14 @@ with t_single:
 
     st.table(detail_rows if detail_rows else [{"Info": "မြန်မာကြေး ပုံစံ (=, 1-50, 1+20, 2+50) ရိုက်ပါ"}])
 
-    st.markdown("**နိုင်ငံတကာ 1X2 & Asian Handicap (AH) တွက်ချက်မှု**")
-    oc1, oc2, oc3, oc4 = st.columns(4)
-    oh, ch = oc1.number_input("Home Open", 1.01, 50.0, 2.15, 0.05, key="s_oh"), oc1.number_input("Home Curr", 1.01, 50.0, 1.95, 0.05, key="s_ch")
-    od, cd = oc2.number_input("Draw Open", 1.01, 50.0, 3.40, 0.05, key="s_od"), oc2.number_input("Draw Curr", 1.01, 50.0, 3.55, 0.05, key="s_cd")
-    oa, ca = oc3.number_input("Away Open", 1.01, 50.0, 3.50, 0.05, key="s_oa"), oc3.number_input("Away Curr", 1.01, 50.0, 3.90, 0.05, key="s_ca")
-    ah_line = oc4.selectbox("Home AH Line", [-2.0, -1.75, -1.5, -1.25, -1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5], index=6, key="s_ah")
-    ah_odds = oc4.number_input("Home AH Odds", 1.05, 10.0, 1.90, 0.05, key="s_aho")
+    st.markdown("**နိုင်ငံတကာ 1X2 & Asian Handicap (AH) တွက်ချက်မှု (Auto-Updated per Match)**")
+    fair_oh = round(min(50.0, max(1.05, 1.0 / max(res["hw"], 0.02))), 2)
+    fair_od = round(min(50.0, max(1.05, 1.0 / max(res["dr"], 0.02))), 2)
+    fair_oa = round(min(50.0, max(1.05, 1.0 / max(res["aw"], 0.02))), 2)
+    ah_opts = [-2.0, -1.75, -1.5, -1.25, -1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5]
+    xg_diff = res["la"] - res["lh"]
+    best_ah_idx = min(range(len(ah_opts)), key=lambda idx: abs(ah_opts[idx] - round(xg_diff * 4) / 4))
 
-    io, ic = [1/oh, 1/od, 1/oa], [1/ch, 1/cd, 1/ca]
-    fo, fc = [x/sum(io) for x in io], [x/sum(ic) for x in ic]
-    ah_res = eval_ah(res["mat"], float(ah_line), float(ah_odds), True)
+    oc1, oc2, oc3, oc4 = st.columns(4)
+    oh = oc1.number_input("Home Open", 1.01, 50.0, fair_oh, 0.05, key=f"oh_{m_key}")
+    ch = oc1.number_input("Home Curr", 1.01, 50.0, fair_oh, 0.05, key=f"ch_{m_key}")
