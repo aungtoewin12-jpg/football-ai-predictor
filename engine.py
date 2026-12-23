@@ -5,15 +5,19 @@ import requests
 import streamlit as st
 
 def get_token():
-    for k in ("API_FOOTBALL_KEY", "API_SPORTS_KEY", "FOOTBALL_API_KEY"):
+    for k in ("API_FOOTBALL_KEY", "API_SPORTS_KEY", "FOOTBALL_API_KEY", "FOOTBALL_DATA_API_TOKEN"):
         try:
             if k in st.secrets:
-                return str(st.secrets[k]).strip()
+                val = str(st.secrets[k]).strip().strip('"').strip("'")
+                if len(val) >= 20:
+                    return val
         except Exception:
             pass
-        if os.environ.get(k):
-            return os.environ[k].strip()
+        val = os.environ.get(k, "").strip().strip('"').strip("'")
+        if len(val) >= 20:
+            return val
     return ""
+
 
 def _api_get(token: str, path: str, params: dict) -> list:
     host = ".".join(["v3", "football", "api-sports", "io"])
