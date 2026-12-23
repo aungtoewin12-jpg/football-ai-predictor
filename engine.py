@@ -4,17 +4,8 @@ import re
 import requests
 import streamlit as st
 
-LEAGUES = {
-    "England — Premier League (PL)": "PL",
-    "England — Championship (ELC)": "ELC",
-    "Spain — La Liga (PD)": "PD",
-    "Germany — Bundesliga (BL1)": "BL1",
-    "Italy — Serie A (SA)": "SA",
-    "France — Ligue 1 (FL1)": "FL1",
-}
-
 def get_token():
-    for k in ("FOOTBALL_DATA_API_TOKEN", "FOOTBALL_DATA_TOKEN", "API_TOKEN"):
+    for k in ("API_FOOTBALL_KEY", "API_SPORTS_KEY", "FOOTBALL_API_KEY"):
         try:
             if k in st.secrets:
                 return str(st.secrets[k]).strip()
@@ -24,81 +15,120 @@ def get_token():
             return os.environ[k].strip()
     return ""
 
-@st.cache_data(ttl=3600, show_spinner=False)
-def get_matches(token, code, season):
-    host = ".".join(["api", "football-data", "org"])
-    r = requests.get(f"https://{host}/v4/competitions/{code}/matches", headers={"X-Auth-Token": token}, params={"season": season}, timeout=15)
+def _api_get(token: str, path: str, params: dict) -> list:
+    host = ".".join(["v3", "football", "api-sports", "io"])
+    r = requests.get(f"https://{host}/{path}", headers={"x-apisports-key": token}, params=params, timeout=15)
     r.raise_for_status()
-    return r.json().get("matches", [])
+    data = r.json()
+    errs = data.get("errors")
+    if errs:
+        msg = ", ".join(f"{k}: {v}" for k, v in errs.items()) if isinstance(errs, dict) else str(errs)
+        raise RuntimeError(msg)
+    return data.get("response", [])
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def get_h2h(token, match_id):
-    host = ".".join(["api", "football-data", "org"])
-    r = requests.get(f"https://{host}/v4/matches/{match_id}/head2head", headers={"X-Auth-Token": token}, params={"limit": 30}, timeout=15)
-    r.raise_for_status()
-    return r.json().get("matches", [])
+def get_leagues(token: str) -> list:
+    raw = _api_get(token, "leagues", {})
+    out = []
+    for item in raw:
+        lg = item.get("league", {})
+        ct = item.get("country", {})
+        seasons = [s.get("year") for s in item.get("seasons", []) if s.get("year")]
+        if lg.get("id") and lg.get("name"):
+            out.append({
+                "id": int(lg["id"]),
+                "name": lg["name"],
+                "type": lg.get("type", ""),
+                "country": ct.get("name") or "World",
+                "seasons": sorted(seasons, reverse=True) or,
+            })
+    out.sort(key=lambda x: (x["country"], x["name"]))
+    return out
 
-def clean_list(raw):
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_league_fixtures(token: str, league_id: int, season: int) -> list:
+    raw = _api_get(token, "fixtures", {"league": league_id, "season": season})
+    return clean_fixtures(raw)
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_date_fixtures(token: str, date_str: str) -> list:
+    raw = _api_get(token, "fixtures", {"date": date_str})
+    return clean_fixtures(raw)
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_h2h_fixtures(token: str, h_id: int, a_id: int) -> list:
+    raw = _api_get(token, "fixtures/headtohead", {"h2h": f"{h_id}-{a_id}", "last": 20})
+    return [m for m in clean_fixtures(raw) if m["done"]]
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def get_fixture_odds(token: str, fixture_id: int) -> dict:
+    raw = _api_get(token, "odds", {"fixture": fixture_id})
+    if not raw:
+        return {}
+    bks = raw[0].get("bookmakers", [])
+    if not bks:
+        return {}
+    out = {"bookmaker": bks[0].get("name", "Market")}
+    for bet in bks[0].get("bets", []):
+        if bet.get("id") == 1 or "Match Winner" in str(bet.get("name", "")):
+            vals = {v.get("value"): float(v.get("odd")) for v in bet.get("values", []) if v.get("odd")}
+            if {"Home", "Draw", "Away"} <= vals.keys():
+                out["1x2"] = (vals["Home"], vals["Draw"], vals["Away"])
+                break
+    return out
+
+def clean_fixtures(raw: list) -> list:
     res = []
-    for m in raw:
-        ft = m.get("score", {}).get("fullTime", {})
-        ht, at = m.get("homeTeam", {}).get("name"), m.get("awayTeam", {}).get("name")
+    done_st = {"FT", "AET", "PEN"}
+    live_st = {"NS", "TBD", "1H", "HT", "2H", "ET", "P", "LIVE"}
+    for item in raw:
+        fx = item.get("fixture", {})
+        lg = item.get("league", {})
+        tm = item.get("teams", {})
+        gl = item.get("goals", {})
+        st_short = fx.get("status", {}).get("short", "")
+        ht = tm.get("home", {}).get("name")
+        at = tm.get("away", {}).get("name")
         if ht and at:
+            hg, ag = gl.get("home"), gl.get("away")
             res.append({
-                "id": m.get("id"),
-                "utc": str(m.get("utcDate", "")),
-                "date": str(m.get("utcDate", ""))[:10],
-                "status": m.get("status", ""),
-                "md": m.get("matchday", "-"),
-                "comp": m.get("competition", {}).get("name", ""),
+                "id": fx.get("id"),
+                "utc": str(fx.get("date", "")),
+                "date": str(fx.get("date", ""))[:10],
+                "status": st_short,
+                "done": st_short in done_st and hg is not None and ag is not None,
+                "upcoming": st_short in live_st,
+                "round": lg.get("round", "-"),
+                "league_id": lg.get("id"),
+                "league": lg.get("name", ""),
+                "country": lg.get("country", ""),
+                "season": lg.get("season"),
+                "home_id": tm.get("home", {}).get("id"),
+                "away_id": tm.get("away", {}).get("id"),
                 "home": ht,
                 "away": at,
-                "hg": int(ft["home"]) if ft.get("home") is not None else None,
-                "ag": int(ft["away"]) if ft.get("away") is not None else None,
+                "hg": int(hg) if hg is not None else None,
+                "ag": int(ag) if ag is not None else None,
             })
     res.sort(key=lambda x: x["utc"])
     return res
 
-def load_auto(token, code, season):
-    all_m = clean_list(get_matches(token, code, season))
-    done = [m for m in all_m if m["status"] == "FINISHED" and m["hg"] is not None]
-    if not done and season > 2020:
-        alt_m = clean_list(get_matches(token, code, season - 1))
-        alt_done = [m for m in alt_m if m["status"] == "FINISHED" and m["hg"] is not None]
-        if alt_done:
-            return alt_m, alt_done, season - 1
-    return all_m, done, season
-
-def parse_mm(text):
+def parse_mm(text: str):
     s = text.strip().replace(" ", "")
     if s in ("=", "0", "0="):
         return (0, 0.0)
     m = re.fullmatch(r"(\d+)([+-])(\d{1,3})", s)
     return (int(m.group(1)), (1 if m.group(2) == "+" else -1) * (int(m.group(3)) / 100.0)) if m and int(m.group(3)) <= 100 else None
 
-def ev_mm(mat, g, adj, body=True, fh=True):
+def ev_mm(mat: list, g: int, adj: float, body: bool = True, fh: bool = True) -> float:
     w = sum(p for h, a, p in mat if (((h - a) if fh else (a - h)) if body else (h + a)) > g)
     ex = sum(p for h, a, p in mat if (((h - a) if fh else (a - h)) if body else (h + a)) == g)
     return w + ex * adj - (1.0 - w - ex)
 
-def get_h2h_list(token, code, used_yr, prev_yr, all_m, done, ht, at):
-    hmap = {m["id"] or f"{m['date']}_{m['home']}": m for m in done if {m["home"], m["away"]} == {ht, at}}
-    pid = next((m["id"] for m in all_m if {m["home"], m["away"]} == {ht, at} and m["id"]), None)
-    if pid:
-        try:
-            hmap.update({m["id"] or f"{m['date']}_{m['home']}": m for m in clean_list(get_h2h(token, pid)) if m["status"] == "FINISHED" and m["hg"] is not None})
-        except Exception:
-            pass
-    for y in range(used_yr - 1, used_yr - int(prev_yr) - 1, -1):
-        try:
-            hmap.update({m["id"] or f"{m['date']}_{m['home']}": m for m in clean_list(get_matches(token, code, y)) if m["status"] == "FINISHED" and m["hg"] is not None and {m["home"], m["away"]} == {ht, at}})
-        except Exception:
-            pass
-    return sorted(hmap.values(), key=lambda x: x["date"])
-
-def compute_model(done, ht, at, form_n=5, h2h=None, wf=0.30, wh=0.15):
+def compute_model(done: list, ht: str, at: str, form_n: int = 5, h2h: list = None, wf: float = 0.30, wh: float = 0.15) -> dict:
     avg_h = max(sum(m["hg"] for m in done) / len(done), 0.2)
     avg_a = max(sum(m["ag"] for m in done) / len(done), 0.2)
+
     def st_team(t):
         hg = [m["hg"] for m in done if m["home"] == t]
         hga = [m["ag"] for m in done if m["home"] == t]
@@ -108,10 +138,12 @@ def compute_model(done, ht, at, form_n=5, h2h=None, wf=0.30, wh=0.15):
         gf = sum(m["hg"] if m["home"] == t else m["ag"] for m in rec) / max(len(rec), 1)
         ga = sum(m["ag"] if m["home"] == t else m["hg"] for m in rec) / max(len(rec), 1)
         return (sum(hg)/len(hg)/avg_h if hg else 1.0), (sum(hga)/len(hga)/avg_a if hga else 1.0), (sum(ag)/len(ag)/avg_a if ag else 1.0), (sum(aga)/len(aga)/avg_h if aga else 1.0), gf, ga, rec
+
     h_ha, h_hd, _, _, h_gf, h_ga, h_rec = st_team(ht)
     _, _, a_aa, a_ad, a_gf, a_ga, a_rec = st_team(at)
     bh, ba = h_ha * a_ad * avg_h, a_aa * h_hd * avg_a
     fh, fa = (h_gf + a_ga) / 2.0, (a_gf + h_ga) / 2.0
+
     if h2h:
         wb = max(0.0, 1.0 - wf - wh)
         hh = sum(m["hg"] if m["home"] == ht else m["ag"] for m in h2h) / len(h2h)
@@ -122,11 +154,12 @@ def compute_model(done, ht, at, form_n=5, h2h=None, wf=0.30, wh=0.15):
         wb = max(0.0, 1.0 - wf)
         lh = max(0.2, wb * bh + wf * fh)
         la = max(0.2, wb * ba + wf * fa)
+
     mat, hw, dr, aw, o25, btts, bsc, bp = [], 0.0, 0.0, 0.0, 0.0, 0.0, (0, 0), -1.0
     for h in range(9):
-        ph = math.exp(-lh) * (lh**h) / math.factorial(h)
+        ph = math.exp(-lh) * (lh ** h) / math.factorial(h)
         for a in range(9):
-            p = ph * math.exp(-la) * (la**a) / math.factorial(a)
+            p = ph * math.exp(-la) * (la ** a) / math.factorial(a)
             mat.append((h, a, p))
             if p > bp:
                 bsc, bp = (h, a), p
@@ -140,5 +173,12 @@ def compute_model(done, ht, at, form_n=5, h2h=None, wf=0.30, wh=0.15):
                 o25 += p
             if h > 0 and a > 0:
                 btts += p
+
     tp = hw + dr + aw
-    return {"hw": hw/tp, "dr": dr/tp, "aw": aw/tp, "o25": o25/tp, "btts": btts/tp, "bsc": bsc, "bp": bp/tp, "lh": lh, "la": la, "mat": [(h, a, p/tp) for h, a, p in mat], "h_gf": h_gf, "h_ga": h_ga, "a_gf": a_gf, "a_ga": a_ga, "h_rec": h_rec, "a_rec": a_rec}
+    return {
+        "hw": hw / tp, "dr": dr / tp, "aw": aw / tp,
+        "o25": o25 / tp, "btts": btts / tp, "bsc": bsc, "bp": bp / tp,
+        "lh": lh, "la": la, "mat": [(h, a, p / tp) for h, a, p in mat],
+        "h_gf": h_gf, "h_ga": h_ga, "a_gf": a_gf, "a_ga": a_ga,
+        "h_rec": h_rec, "a_rec": a_rec,
+    }
