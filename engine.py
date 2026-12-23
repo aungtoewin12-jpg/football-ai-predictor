@@ -85,10 +85,56 @@ def parse_mm(text: str):
     m = re.fullmatch(r"(\d+)([+-])(\d{1,3})", s)
     return (int(m.group(1)), (1 if m.group(2) == "+" else -1) * (int(m.group(3)) / 100.0)) if m and int(m.group(3)) <= 100 else None
 
-def ev_mm(mat: list, g: int, adj: float, body: bool = True, fh: bool = True) -> float:
+def format_mm(g: int, adj: float) -> str:
+    pct = int(round(abs(adj) * 100))
+    if pct == 0:
+        return "0=" if g == 0 else f"{g}="
+    sign = "+" if adj > 0 else "-"
+    return f"{g}{sign}{pct}"
+
+def mm_stats(mat: list, g: int, adj: float, body: bool = True, fh: bool = True) -> dict:
     w = sum(p for h, a, p in mat if (((h - a) if fh else (a - h)) if body else (h + a)) > g)
     ex = sum(p for h, a, p in mat if (((h - a) if fh else (a - h)) if body else (h + a)) == g)
-    return w + ex * adj - (1.0 - w - ex)
+    l = max(0.0, 1.0 - w - ex)
+    ev = w + ex * adj - l
+    var = w * ((1.0 - ev) ** 2) + ex * ((adj - ev) ** 2) + l * ((-1.0 - ev) ** 2)
+    q_kelly = max(0.0, min(0.10, 0.25 * (ev / var))) if var > 1e-6 and ev > 0 else 0.0
+    return {
+        "ev": ev,
+        "win_full": w,
+        "win_half": ex if adj > 0 else 0.0,
+        "push": ex if adj == 0 else 0.0,
+        "lose_half": ex if adj < 0 else 0.0,
+        "lose_full": l,
+        "kelly": q_kelly,
+    }
+
+def fair_mm_line(mat: list, body: bool = True, fh: bool = True) -> str:
+    best_str, best_abs = "0=", 999.0
+    candidates = [(0, 0.0)] + [(0, -k / 100.0) for k in range(10, 100, 10)]
+    for g in range(1, 6):
+        for k in range(90, -100, -10):
+            candidates.append((g, k / 100.0))
+    for g, adj in candidates:
+        ev = abs(mm_stats(mat, g, adj, body, fh)["ev"])
+        if ev < best_abs:
+            best_abs = ev
+            best_str = format_mm(g, adj)
+    return best_str
+
+def eval_ah(mat: list, line: float, odds: float, is_home: bool = True) -> dict:
+    net = 0.0
+    for h, a, p in mat:
+        diff = ((h - a) if is_home else (a - h)) + line
+        if diff >= 0.5:
+            net += p * (odds - 1.0)
+        elif abs(diff - 0.25) < 1e-6:
+            net += p * 0.5 * (odds - 1.0)
+        elif abs(diff + 0.25) < 1e-6:
+            net -= p * 0.5
+        elif diff <= -0.5:
+            net -= p
+    return {"ev": net}
 
 def get_h2h_list(token: str, code: str, used_yr: int, prev_yr: int, all_m: list, done: list, ht: str, at: str) -> list:
     hmap = {m["id"] or f"{m['date']}_{m['home']}": m for m in done if {m["home"], m["away"]} == {ht, at}}
@@ -105,7 +151,7 @@ def get_h2h_list(token: str, code: str, used_yr: int, prev_yr: int, all_m: list,
             pass
     return sorted(hmap.values(), key=lambda x: x["date"])
 
-def compute_model(done: list, ht: str, at: str, form_n: int = 5, h2h: list = None, wf: float = 0.30, wh: float = 0.15) -> dict:
+def compute_model(done: list, ht: str, at: str, form_n: int = 5, h2h: list = None, wf: float = 0.30, wh: float = 0.15, home_boost: float = 1.03, rho: float = -0.05) -> dict:
     avg_h = max(sum(m["hg"] for m in done) / len(done), 0.2)
     avg_a = max(sum(m["ag"] for m in done) / len(done), 0.2)
 
@@ -121,7 +167,7 @@ def compute_model(done: list, ht: str, at: str, form_n: int = 5, h2h: list = Non
 
     h_ha, h_hd, _, _, h_gf, h_ga, h_rec = st_team(ht)
     _, _, a_aa, a_ad, a_gf, a_ga, a_rec = st_team(at)
-    bh, ba = h_ha * a_ad * avg_h, a_aa * h_hd * avg_a
+    bh, ba = h_ha * a_ad * avg_h * home_boost, a_aa * h_hd * avg_a
     fh, fa = (h_gf + a_ga) / 2.0, (a_gf + h_ga) / 2.0
 
     if h2h:
@@ -140,6 +186,14 @@ def compute_model(done: list, ht: str, at: str, form_n: int = 5, h2h: list = Non
         ph = math.exp(-lh) * (lh ** h) / math.factorial(h)
         for a in range(9):
             p = ph * math.exp(-la) * (la ** a) / math.factorial(a)
+            if (h, a) == (0, 0):
+                p *= max(0.1, 1.0 - lh * la * rho)
+            elif (h, a) == (1, 0):
+                p *= max(0.1, 1.0 + la * rho)
+            elif (h, a) == (0, 1):
+                p *= max(0.1, 1.0 + lh * rho)
+            elif (h, a) == (1, 1):
+                p *= max(0.1, 1.0 - rho)
             mat.append((h, a, p))
             if p > bp:
                 bsc, bp = (h, a), p
