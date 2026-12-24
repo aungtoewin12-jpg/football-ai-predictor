@@ -1,7 +1,7 @@
 import datetime
 import time
 import streamlit as st
-from engine import LEAGUES, compute_model, eval_ah, fair_mm_line, get_h2h_list, get_token, load_auto, mm_stats, parse_mm, run_backtest
+from engine import LEAGUES, compute_model, diagnose_miss, eval_ah, fair_mm_line, get_h2h_list, get_token, load_auto, mm_stats, parse_mm
 
 st.set_page_config(page_title="Football Pro Dashboard (12 Leagues)", layout="wide")
 st.title("Football Pro Analysis & Advanced Odds Dashboard")
@@ -37,59 +37,17 @@ if not token:
     st.info("ဘယ်ဘက် Sidebar (>> ခလုတ်) ကိုဖွင့်ပြီး Football-Data API Token ထည့်ပါ သို့မဟုတ် Secrets ထဲတွင် ထည့်ထားပါ။")
     st.stop()
 
-t_single, t_daily, t_audit = st.tabs([
-    "Single Match & Odds Analysis",
-    "Daily Top Picks (12 Leagues)",
-    "Model Accuracy & Error Report (တကယ့်ရလဒ် တိုက်ဆိုင်စစ်ဆေးချက်)",
-])
-
-with t_audit:
-    st.subheader("Model Accuracy Backtest & Post-Match Error Analysis")
-    ac1, ac2 = st.columns([2, 1])
-    audit_lg = ac1.selectbox("စစ်ဆေးမည့် League ရွေးချယ်ပါ", list(LEAGUES.keys()), key="au_lg")
-    test_cnt = ac2.slider("နောက်ဆုံး ပွဲစဉ် အရေအတွက် (Test Matches)", 15, 80, 30, 5, key="au_cnt")
-
-    try:
-        _, done_au, used_au_yr = load_auto(token, LEAGUES[audit_lg], int(season))
-    except Exception as e:
-        st.error(f"API Error: {e}")
-        st.stop()
-
-    bt = run_backtest(done_au, int(test_cnt), int(form_n), wf_pct / 100.0, wh_pct / 100.0, h_boost, dc_rho)
-    if not bt:
-        st.warning("နောက်ပြန် စစ်ဆေးရန် ပြီးဆုံးပြီးသော ပွဲစဉ် အရေအတွက် မလုံလောက်သေးပါ (အနည်းဆုံး ၂၅ ပွဲ လိုအပ်ပါသည်)။")
-    else:
-        st.success(f"{audit_lg} (Season {used_au_yr}) — နောက်ဆုံး ပွဲစဉ် {bt['total']} ပွဲအပေါ် ခန့်မှန်းချက် တိကျမှု ရလဒ်")
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("1X2 Result Accuracy", f"{bt['acc_1x2']*100:.1f}%")
-        m2.metric("Over/Under 2.5 Accuracy", f"{bt['acc_ou']*100:.1f}%")
-        m3.metric("BTTS Accuracy", f"{bt['acc_btts']*100:.1f}%")
-        m4.metric("Brier Calibration Score", f"{bt['brier']:.3f}")
-
-        st.subheader("ခန့်မှန်းမှု မှားယွင်းခဲ့ရသည့် အကြောင်းရင်း သုံးသပ်ချက် Report")
-        if bt["reasons"]:
-            miss_tot = sum(c for _, c in bt["reasons"])
-            st.table([{"မှားယွင်းရသည့် အကြောင်းရင်း (Root Cause)": r, "အကြိမ်ရေ": c, "မှားယွင်းမှု အချိုး %": f"{(c/miss_tot)*100:.1f}%"} for r, c in bt["reasons"]])
-            top_cause = bt["reasons"][0][0]
-            if "Draw Trap" in top_cause:
-                st.info("အကြံပြုချက်: သရေကျမှုကြောင့် မှားယွင်းမှု များနေပါသည်။ Sidebar မှ **Tight Derby** (သို့မဟုတ် Dixon-Coles ρ ကို `-0.08` မှ `-0.10` သို့) ချိန်ညှိပြီး Accuracy ပြန်စစ်ကြည့်ပါ။")
-            elif "Home Resilience" in top_cause:
-                st.info("အကြံပြုချက်: အိမ်ကွင်းအသင်း နိုင်ပွဲများကို လျှော့တွက်မိနေပါသည်။ Sidebar မှ **Strong Home** (Home Advantage `1.06 - 1.08`) သို့ မြှင့်တင်စစ်ဆေးပါ။")
-            elif "Upset" in top_cause or "Form" in top_cause:
-                st.info("အကြံပြုချက်: လတ်တလော ခြေစွမ်းအပြောင်းအလဲ မြန်နေပါသည်။ Sidebar မှ **Form Weight (%)** ကို `35% - 40%` သို့ တိုး၍ Accuracy ပြန်တိုင်းတာကြည့်ပါ။")
-
-        show_only_miss = st.checkbox("မှားယွင်းခဲ့သော ပွဲစဉ်များ (MISS) ကိုသာ သီးသန့်ကြည့်မည်", value=False, key="au_miss")
-        rows_au = [r for r in bt["records"] if r["Result"] == "MISS"] if show_only_miss else bt["records"]
-        st.table(list(reversed(rows_au)))
+t_single, t_daily = st.tabs(["Single Match & Odds Analysis", "Daily Top Picks & Accuracy Report (12 Leagues)"])
 
 with t_daily:
-    st.subheader("Top 12 Leagues တစ်နေ့စာ နိုင်ခြေအမြင့်ဆုံး ပွဲစဉ်များ")
+    st.subheader("Daily Top Picks & Actual Result Verification (12 Leagues)")
+    st.caption("ယနေ့/မနက်ဖြန် ရက်စွဲရွေးလျှင် ခန့်မှန်းချက် ထုတ်ပေးမည်ဖြစ်ပြီး၊ ပြီးခဲ့သော ရက်စွဲရွေးလျှင် တကယ့်ရလဒ် (Actual Result) နှင့် မှားယွင်းမှု အကြောင်းရင်း Report ကို အလိုအလျောက် တိုက်ဆိုင်စစ်ဆေးပေးပါမည်။")
     sel_lgs = st.multiselect("စကင်ဖတ်မည့် League များ ရွေးချယ်ပါ", list(LEAGUES.keys()), default=list(LEAGUES.keys())[:8], key="d_lgs")
     dc1, dc2 = st.columns(2)
-    tdate = dc1.date_input("ရက်စွဲ ရွေးချယ်ပါ (Date)", value=datetime.date.today(), key="d_dt")
+    tdate = dc1.date_input("ရက်စွဲ ရွေးချယ်ပါ (Date — ယနေ့ သို့မဟုတ် ပြီးခဲ့သောရက်)", value=datetime.date.today(), key="d_dt")
     mprob = dc2.slider("အနည်းဆုံး နိုင်ခြေ %", 35, 80, 45, 5, key="d_mp")
 
-    if st.button("ရွေးချယ်ထားသော League များ စကင်ဖတ်မည်", type="primary", key="d_bt"):
+    if st.button("Daily Top Picks စကင်ဖတ်ပြီး ရလဒ်စစ်ဆေးမည်", type="primary", key="d_bt"):
         if not sel_lgs:
             st.warning("အနည်းဆုံး League ၁ ခု ရွေးချယ်ပါ။")
         else:
@@ -99,14 +57,47 @@ with t_daily:
                 try:
                     am, dm, _ = load_auto(token, lc, int(season))
                     ndates.extend([m["date"] for m in am if m["date"] >= str(tdate) and m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED")])
-                    for m in [x for x in am if x["date"] == str(tdate) and dm]:
-                        rd = compute_model(dm, m["home"], m["away"], int(form_n), None, wf_pct/100.0, wh_pct/100.0, h_boost, dc_rho)
-                        tp, tprob = max([(f"{m['home']} (1)", rd["hw"]), ("Draw (X)", rd["dr"]), (f"{m['away']} (2)", rd["aw"])], key=lambda x: x[1])
-                        if tprob * 100 >= mprob:
-                            bh, ba = rd["bsc"]
-                            fair_b = fair_mm_line(rd["mat"], True, rd["hw"] >= rd["aw"])
-                            fair_t = fair_mm_line(rd["mat"], False, True)
-                            picks.append({"League": lc, "Time": m["utc"][11:16], "Match": f"{m['home']} vs {m['away']}", "Top Pick": tp, "Win %": round(tprob * 100, 1), "Fair Body": fair_b, "Fair Total": fair_t, "Score": f"{bh}-{ba}"})
+                    for m in [x for x in am if x["date"] == str(tdate)]:
+                        pre_dm = [x for x in dm if x["utc"] < m["utc"]]
+                        if len(pre_dm) >= 15:
+                            past_h2h = [x for x in pre_dm if {x["home"], x["away"]} == {m["home"], m["away"]}]
+                            rd = compute_model(pre_dm, m["home"], m["away"], int(form_n), past_h2h, wf_pct/100.0, wh_pct/100.0, h_boost, dc_rho)
+                            opts = [("1", f"{m['home']} (1)", rd["hw"]), ("X", "Draw (X)", rd["dr"]), ("2", f"{m['away']} (2)", rd["aw"])]
+                            pcode, tp, tprob = max(opts, key=lambda x: x[2])
+                            if tprob * 100 >= mprob:
+                                bh, ba = rd["bsc"]
+                                fair_b = fair_mm_line(rd["mat"], True, rd["hw"] >= rd["aw"])
+                                fair_t = fair_mm_line(rd["mat"], False, True)
+                                is_fin = m["status"] == "FINISHED" and m["hg"] is not None and m["ag"] is not None
+                                if is_fin:
+                                    acode = "1" if m["hg"] > m["ag"] else ("X" if m["hg"] == m["ag"] else "2")
+                                    ok_1x2 = pcode == acode
+                                    ok_ou = (rd["o25"] >= 0.5) == ((m["hg"] + m["ag"]) > 2)
+                                    act_str = f"{m['hg']}-{m['ag']} ({acode})"
+                                    status_str = "PASS" if ok_1x2 else "MISS"
+                                    reason_str = diagnose_miss(rd, pcode, tprob, m["hg"], m["ag"])
+                                else:
+                                    ok_1x2 = None
+                                    ok_ou = None
+                                    act_str = f"Pending ({m['status']})"
+                                    status_str = "WAIT"
+                                    reason_str = "ပွဲမပြီးသေးပါ (Upcoming / Live)"
+
+                                picks.append({
+                                    "League": lc,
+                                    "Time": m["utc"][11:16],
+                                    "Match": f"{m['home']} vs {m['away']}",
+                                    "Top Pick": tp,
+                                    "Win %": round(tprob * 100, 1),
+                                    "Fair Line": f"{fair_b} / {fair_t}",
+                                    "Pred Score": f"{bh}-{ba}",
+                                    "Actual Result": act_str,
+                                    "Check": status_str,
+                                    "Why Missed / Report": reason_str,
+                                    "_fin": is_fin,
+                                    "_ok1": ok_1x2,
+                                    "_okou": ok_ou,
+                                })
                 except Exception as e:
                     st.caption(f"{lc}: {e}")
                 prog.progress((i + 1) / len(sel_lgs))
@@ -114,8 +105,28 @@ with t_daily:
 
             if picks:
                 picks.sort(key=lambda x: x["Win %"], reverse=True)
-                st.success(f"{tdate} အတွက် နိုင်ခြေ {mprob}% အထက် ပွဲစဉ် {len(picks)} ပွဲ တွေ့ရှိပါသည်။")
-                st.table(picks)
+                fin_list = [p for p in picks if p["_fin"]]
+                if fin_list:
+                    hit1 = sum(1 for p in fin_list if p["_ok1"])
+                    hitou = sum(1 for p in fin_list if p["_okou"])
+                    miss_list = [p for p in fin_list if not p["_ok1"]]
+                    st.success(f"{tdate} — Top Picks စုစုပေါင်း {len(fin_list)} ပွဲ ပြီးဆုံးပြီး မှန်ကန်မှု ရလဒ်:")
+                    k1, k2, k3 = st.columns(3)
+                    k1.metric("Daily Picks 1X2 Accuracy", f"{(hit1/len(fin_list))*100:.1f}% ({hit1}/{len(fin_list)})")
+                    k2.metric("Over/Under 2.5 Accuracy", f"{(hitou/len(fin_list))*100:.1f}% ({hitou}/{len(fin_list)})")
+                    k3.metric("Missed Matches (မှားယွင်းပွဲ)", f"{len(miss_list)} ပွဲ")
+
+                    if miss_list:
+                        rcount = {}
+                        for p in miss_list:
+                            rcount[p["Why Missed / Report"]] = rcount.get(p["Why Missed / Report"], 0) + 1
+                        st.markdown("**မှားယွင်းရသည့် အကြောင်းရင်း အကျဉ်းချုပ် (Miss Summary)**")
+                        st.table([{"အကြောင်းရင်း (Root Cause)": r, "ပွဲအရေအတွက်": c} for r, c in sorted(rcount.items(), key=lambda x: x[1], reverse=True)])
+                else:
+                    st.success(f"{tdate} အတွက် နိုင်ခြေ {mprob}% အထက် Top Picks {len(picks)} ပွဲ တွေ့ရှိပါသည်။")
+
+                clean_rows = [{k: v for k, v in p.items() if not k.startswith("_")} for p in picks]
+                st.table(clean_rows)
             else:
                 hint = f" (အနီးဆုံး ပွဲစဉ်ရှိသည့်ရက်စွဲ: {min(ndates)})" if ndates else ""
                 st.warning(f"{tdate} တွင် ပွဲစဉ် မတွေ့ပါ{hint}")
@@ -158,22 +169,3 @@ with t_single:
 
     st.subheader("2. Potential Winning Result")
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric(f"{ht} Win", f"{res['hw']*100:.1f}%")
-    k2.metric("Draw", f"{res['dr']*100:.1f}%")
-    k3.metric(f"{at} Win", f"{res['aw']*100:.1f}%")
-    k4.metric("Best Score", f"{res['bsc'][0]}-{res['bsc'][1]} ({res['bp']*100:.1f}%)")
-
-    g1, g2, g3, g4 = st.columns(4)
-    g1.metric("Over 2.5", f"{res['o25']*100:.1f}%")
-    g2.metric("Under 2.5", f"{(1-res['o25'])*100:.1f}%")
-    g3.metric("BTTS Yes", f"{res['btts']*100:.1f}%")
-    g4.metric("BTTS No", f"{(1-res['btts'])*100:.1f}%")
-    st.caption(f"xG: {ht} {res['lh']:.2f} - {res['la']:.2f} {at} | Home Boost: {h_boost:.2f} | Dixon-Coles ρ: {dc_rho:.2f}")
-
-    st.subheader("3. အသေးစိတ် ကြေးတွက်ချက်မှု နှင့် ကြေးပြောင်း Analysis")
-    m_key = f"{code}_{ht}_{at}_{form_n}_{wf_pct}_{wh_pct}_{h_boost}_{dc_rho}"
-    def_fav_idx = 0 if res["hw"] >= res["aw"] else 1
-    fav = st.radio("Favorite (အပေါ်သင်း)", [ht, at], index=def_fav_idx, horizontal=True, key=f"fv_{m_key}")
-    dog, fh = (at if fav == ht else ht), (fav == ht)
-
-    fair_body = fair_mm_line(res["mat"], True, fh)
