@@ -216,3 +216,22 @@ def compute_model(done: list, ht: str, at: str, form_n: int = 5, h2h: list = Non
         "h_gf": h_gf, "h_ga": h_ga, "a_gf": a_gf, "a_ga": a_ga,
         "h_rec": h_rec, "a_rec": a_rec,
     }
+
+def run_backtest(done: list, test_n: int = 30, form_n: int = 5, wf: float = 0.30, wh: float = 0.15, home_boost: float = 1.03, rho: float = -0.05) -> dict:
+    if len(done) < 25:
+        return {}
+    start_idx = max(20, len(done) - int(test_n))
+    records = []
+    reasons = {}
+    hit_1x2 = hit_ou = hit_btts = 0
+    brier_sum = 0.0
+
+    for idx in range(start_idx, len(done)):
+        hist = done[:idx]
+        m = done[idx]
+        ht, at, hg, ag = m["home"], m["away"], m["hg"], m["ag"]
+        past_h2h = [x for x in hist if {x["home"], x["away"]} == {ht, at}]
+        rd = compute_model(hist, ht, at, form_n, past_h2h, wf, wh, home_boost, rho)
+
+        actual_1x2 = "1" if hg > ag else ("X" if hg == ag else "2")
+        probs = [("1", rd["hw"]), ("X", rd["dr"]), ("2", rd["aw"])]
