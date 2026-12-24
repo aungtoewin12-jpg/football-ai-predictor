@@ -225,3 +225,4 @@ def diagnose_miss(rd: dict, pred_code: str, pred_p: float, hg: int, ag: int) -> 
         return "High Score Swing (မျှော်မှန်းဂိုးထက် ဂိုးအရေအတွက် အလွန်ကွာဟခြင်း)"
     if pred_code == "2" and act_code == "1":
         return "Home Resilience (အိမ်ကွင်းအားသာချက်ကို လျှော့တွက်မိခြင်း)"
+    return "Form / Tactical Shift (လတ်တလော ခြေစွမ်းနှင့် ကွဲလွဲခြင်း)"
