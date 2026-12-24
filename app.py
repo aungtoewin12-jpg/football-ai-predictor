@@ -57,7 +57,7 @@ with t_audit:
 
     bt = run_backtest(done_au, int(test_cnt), int(form_n), wf_pct / 100.0, wh_pct / 100.0, h_boost, dc_rho)
     if not bt:
-        st.warning("ခေတ်နောက်ပြန် စစ်ဆေးရန် ပြီးဆုံးပြီးသော ပွဲစဉ် အရေအတွက် မလုံလောက်သေးပါ (အနည်းဆုံး ၂၅ ပွဲ လိုအပ်ပါသည်)။")
+        st.warning("နောက်ပြန် စစ်ဆေးရန် ပြီးဆုံးပြီးသော ပွဲစဉ် အရေအတွက် မလုံလောက်သေးပါ (အနည်းဆုံး ၂၅ ပွဲ လိုအပ်ပါသည်)။")
     else:
         st.success(f"{audit_lg} (Season {used_au_yr}) — နောက်ဆုံး ပွဲစဉ် {bt['total']} ပွဲအပေါ် ခန့်မှန်းချက် တိကျမှု ရလဒ်")
         m1, m2, m3, m4 = st.columns(4)
