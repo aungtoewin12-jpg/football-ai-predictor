@@ -1,7 +1,7 @@
 import datetime
 import time
 import streamlit as st
-from engine import LEAGUES, compute_model, eval_ah, fair_mm_line, get_h2h_list, get_token, load_auto, mm_stats, parse_mm
+from engine import LEAGUES, compute_model, eval_ah, fair_mm_line, get_h2h_list, get_token, load_auto, mm_stats, parse_mm, run_backtest
 
 st.set_page_config(page_title="Football Pro Dashboard (12 Leagues)", layout="wide")
 st.title("Football Pro Analysis & Advanced Odds Dashboard")
@@ -37,7 +37,50 @@ if not token:
     st.info("ဘယ်ဘက် Sidebar (>> ခလုတ်) ကိုဖွင့်ပြီး Football-Data API Token ထည့်ပါ သို့မဟုတ် Secrets ထဲတွင် ထည့်ထားပါ။")
     st.stop()
 
-t_single, t_daily = st.tabs(["Single Match & Odds Analysis", "Daily Top Picks (12 Leagues စုစည်းမှု)"])
+t_single, t_daily, t_audit = st.tabs([
+    "Single Match & Odds Analysis",
+    "Daily Top Picks (12 Leagues)",
+    "Model Accuracy & Error Report (တကယ့်ရလဒ် တိုက်ဆိုင်စစ်ဆေးချက်)",
+])
+
+with t_audit:
+    st.subheader("Model Accuracy Backtest & Post-Match Error Analysis")
+    ac1, ac2 = st.columns([2, 1])
+    audit_lg = ac1.selectbox("စစ်ဆေးမည့် League ရွေးချယ်ပါ", list(LEAGUES.keys()), key="au_lg")
+    test_cnt = ac2.slider("နောက်ဆုံး ပွဲစဉ် အရေအတွက် (Test Matches)", 15, 80, 30, 5, key="au_cnt")
+
+    try:
+        _, done_au, used_au_yr = load_auto(token, LEAGUES[audit_lg], int(season))
+    except Exception as e:
+        st.error(f"API Error: {e}")
+        st.stop()
+
+    bt = run_backtest(done_au, int(test_cnt), int(form_n), wf_pct / 100.0, wh_pct / 100.0, h_boost, dc_rho)
+    if not bt:
+        st.warning("ခေတ်နောက်ပြန် စစ်ဆေးရန် ပြီးဆုံးပြီးသော ပွဲစဉ် အရေအတွက် မလုံလောက်သေးပါ (အနည်းဆုံး ၂၅ ပွဲ လိုအပ်ပါသည်)။")
+    else:
+        st.success(f"{audit_lg} (Season {used_au_yr}) — နောက်ဆုံး ပွဲစဉ် {bt['total']} ပွဲအပေါ် ခန့်မှန်းချက် တိကျမှု ရလဒ်")
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("1X2 Result Accuracy", f"{bt['acc_1x2']*100:.1f}%")
+        m2.metric("Over/Under 2.5 Accuracy", f"{bt['acc_ou']*100:.1f}%")
+        m3.metric("BTTS Accuracy", f"{bt['acc_btts']*100:.1f}%")
+        m4.metric("Brier Calibration Score", f"{bt['brier']:.3f}")
+
+        st.subheader("ခန့်မှန်းမှု မှားယွင်းခဲ့ရသည့် အကြောင်းရင်း သုံးသပ်ချက် Report")
+        if bt["reasons"]:
+            miss_tot = sum(c for _, c in bt["reasons"])
+            st.table([{"မှားယွင်းရသည့် အကြောင်းရင်း (Root Cause)": r, "အကြိမ်ရေ": c, "မှားယွင်းမှု အချိုး %": f"{(c/miss_tot)*100:.1f}%"} for r, c in bt["reasons"]])
+            top_cause = bt["reasons"][0][0]
+            if "Draw Trap" in top_cause:
+                st.info("အကြံပြုချက်: သရေကျမှုကြောင့် မှားယွင်းမှု များနေပါသည်။ Sidebar မှ **Tight Derby** (သို့မဟုတ် Dixon-Coles ρ ကို `-0.08` မှ `-0.10` သို့) ချိန်ညှိပြီး Accuracy ပြန်စစ်ကြည့်ပါ။")
+            elif "Home Resilience" in top_cause:
+                st.info("အကြံပြုချက်: အိမ်ကွင်းအသင်း နိုင်ပွဲများကို လျှော့တွက်မိနေပါသည်။ Sidebar မှ **Strong Home** (Home Advantage `1.06 - 1.08`) သို့ မြှင့်တင်စစ်ဆေးပါ။")
+            elif "Upset" in top_cause or "Form" in top_cause:
+                st.info("အကြံပြုချက်: လတ်တလော ခြေစွမ်းအပြောင်းအလဲ မြန်နေပါသည်။ Sidebar မှ **Form Weight (%)** ကို `35% - 40%` သို့ တိုး၍ Accuracy ပြန်တိုင်းတာကြည့်ပါ။")
+
+        show_only_miss = st.checkbox("မှားယွင်းခဲ့သော ပွဲစဉ်များ (MISS) ကိုသာ သီးသန့်ကြည့်မည်", value=False, key="au_miss")
+        rows_au = [r for r in bt["records"] if r["Result"] == "MISS"] if show_only_miss else bt["records"]
+        st.table(list(reversed(rows_au)))
 
 with t_daily:
     st.subheader("Top 12 Leagues တစ်နေ့စာ နိုင်ခြေအမြင့်ဆုံး ပွဲစဉ်များ")
@@ -134,46 +177,3 @@ with t_single:
     dog, fh = (at if fav == ht else ht), (fav == ht)
 
     fair_body = fair_mm_line(res["mat"], True, fh)
-    fair_tot = fair_mm_line(res["mat"], False, True)
-    st.info(f"ပွဲစဉ်အလိုက် မော်ဒယ် ကြေးအမှန် (Dynamic Fair Line): ဘော်ဒီ **{fav} {fair_body}** | ဂိုးပေါင်း **{fair_tot}**")
-
-    mc1, mc2, mc3, mc4 = st.columns(4)
-    ob = mc1.text_input("ဘော်ဒီ ဖွင့်ကြေး", fair_body, key=f"ob_{m_key}_{fh}")
-    cb = mc2.text_input("ဘော်ဒီ လက်ရှိကြေး", fair_body, key=f"cb_{m_key}_{fh}")
-    ot = mc3.text_input("ဂိုးပေါင်း ဖွင့်ကြေး", fair_tot, key=f"ot_{m_key}")
-    ct = mc4.text_input("ဂိုးပေါင်း လက်ရှိကြေး", fair_tot, key=f"ct_{m_key}")
-
-    detail_rows = []
-    obp, cbp, otp, ctp = parse_mm(ob), parse_mm(cb), parse_mm(ot), parse_mm(ct)
-    if obp and cbp:
-        st_ob = mm_stats(res["mat"], obp[0], obp[1], True, fh)
-        st_cb = mm_stats(res["mat"], cbp[0], cbp[1], True, fh)
-        db = (cbp[0] + cbp[1]) - (obp[0] + obp[1])
-        trend_b = f"ကြေးမာလာ ({fav})" if db > 0 else (f"ကြေးပျော့သွား ({dog})" if db < 0 else "ကြေးငြိမ်")
-        pick_b = f"{fav} (အပေါ်)" if st_cb["ev"] >= 0 else f"{dog} (အောက်)"
-        detail_rows.append({
-            "Market": f"ဘော်ဒီ ({fav})",
-            "Open -> Curr": f"{ob} -> {cb}",
-            "Trend": trend_b,
-            "အပြည့်နိုင် / တစ်ဝက်နိုင်": f"{st_cb['win_full']*100:.1f}% / {st_cb['win_half']*100:.1f}%",
-            "ပြား / တစ်ဝက်ရှုံး / အပြည့်ရှုံး": f"{st_cb['push']*100:.1f}% / {st_cb['lose_half']*100:.1f}% / {st_cb['lose_full']*100:.1f}%",
-            "အပေါ် EV Move": f"{st_ob['ev']*100:+.1f}% -> {st_cb['ev']*100:+.1f}%",
-            "Pick (Stake %)": f"{pick_b} ({st_cb['kelly']*100:.1f}%)",
-        })
-
-    if otp and ctp:
-        st_ot = mm_stats(res["mat"], otp[0], otp[1], False, True)
-        st_ct = mm_stats(res["mat"], ctp[0], ctp[1], False, True)
-        dt = (ctp[0] + ctp[1]) - (otp[0] + otp[1])
-        trend_t = "ဂိုးပေါ်တက် (Over)" if dt > 0 else ("ဂိုးပေါ်ကျ (Under)" if dt < 0 else "ကြေးငြိမ်")
-        pick_t = "ဂိုးပေါ် (Over)" if st_ct["ev"] >= 0 else "ဂိုးအောက် (Under)"
-        detail_rows.append({
-            "Market": "ဂိုးပေါင်း (Total)",
-            "Open -> Curr": f"{ot} -> {ct}",
-            "Trend": trend_t,
-            "အပြည့်နိုင် / တစ်ဝက်နိုင်": f"{st_ct['win_full']*100:.1f}% / {st_ct['win_half']*100:.1f}%",
-            "ပြား / တစ်ဝက်ရှုံး / အပြည့်ရှုံး": f"{st_ct['push']*100:.1f}% / {st_ct['lose_half']*100:.1f}% / {st_ct['lose_full']*100:.1f}%",
-            "အပေါ် EV Move": f"{st_ot['ev']*100:+.1f}% -> {st_ct['ev']*100:+.1f}%",
-            "Pick (Stake %)": f"{pick_t} ({st_ct['kelly']*100:.1f}%)",
-        })
- 
