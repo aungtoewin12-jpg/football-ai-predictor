@@ -169,3 +169,5 @@ with t_single:
 
     st.subheader("2. Potential Winning Result")
     k1, k2, k3, k4 = st.columns(4)
+    k1.metric(f"{ht} Win", f"{res['hw']*100:.1f}%")
+    k2.metric("Draw", f"{res['dr']*100:.1f}%")
