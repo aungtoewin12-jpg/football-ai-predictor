@@ -99,15 +99,7 @@ def mm_stats(mat: list, g: int, adj: float, body: bool = True, fh: bool = True) 
     ev = w + ex * adj - l
     var = w * ((1.0 - ev) ** 2) + ex * ((adj - ev) ** 2) + l * ((-1.0 - ev) ** 2)
     q_kelly = max(0.0, min(0.10, 0.25 * (ev / var))) if var > 1e-6 and ev > 0 else 0.0
-    return {
-        "ev": ev,
-        "win_full": w,
-        "win_half": ex if adj > 0 else 0.0,
-        "push": ex if adj == 0 else 0.0,
-        "lose_half": ex if adj < 0 else 0.0,
-        "lose_full": l,
-        "kelly": q_kelly,
-    }
+    return {"ev": ev, "win_full": w, "win_half": ex if adj > 0 else 0.0, "push": ex if adj == 0 else 0.0, "lose_half": ex if adj < 0 else 0.0, "lose_full": l, "kelly": q_kelly}
 
 def fair_mm_line(mat: list, body: bool = True, fh: bool = True) -> str:
     best_str, best_abs = "0=", 999.0
@@ -217,21 +209,19 @@ def compute_model(done: list, ht: str, at: str, form_n: int = 5, h2h: list = Non
         "h_rec": h_rec, "a_rec": a_rec,
     }
 
-def run_backtest(done: list, test_n: int = 30, form_n: int = 5, wf: float = 0.30, wh: float = 0.15, home_boost: float = 1.03, rho: float = -0.05) -> dict:
-    if len(done) < 25:
-        return {}
-    start_idx = max(20, len(done) - int(test_n))
-    records = []
-    reasons = {}
-    hit_1x2 = hit_ou = hit_btts = 0
-    brier_sum = 0.0
-
-    for idx in range(start_idx, len(done)):
-        hist = done[:idx]
-        m = done[idx]
-        ht, at, hg, ag = m["home"], m["away"], m["hg"], m["ag"]
-        past_h2h = [x for x in hist if {x["home"], x["away"]} == {ht, at}]
-        rd = compute_model(hist, ht, at, form_n, past_h2h, wf, wh, home_boost, rho)
-
-        actual_1x2 = "1" if hg > ag else ("X" if hg == ag else "2")
-        probs = [("1", rd["hw"]), ("X", rd["dr"]), ("2", rd["aw"])]
+def diagnose_miss(rd: dict, pred_code: str, pred_p: float, hg: int, ag: int) -> str:
+    act_code = "1" if hg > ag else ("X" if hg == ag else "2")
+    if pred_code == act_code:
+        return "မှန်ကန်သည် (Correct)"
+    exp_tot = rd["lh"] + rd["la"]
+    act_tot = hg + ag
+    if pred_p >= 0.60:
+        return "Upset / Overconfidence (60%+ နိုင်ခြေပေးသော်လည်း ရှုံး/သရေကျ)"
+    if act_code == "X" and abs(rd["hw"] - rd["aw"]) < 0.18:
+        return "Draw Trap (ခြေစွမ်းနီးစပ်ပြီး သရေကျသွားခြင်း)"
+    if act_tot == 0 and exp_tot >= 2.4:
+        return "Finishing Variance (xG မြင့်သော်လည်း ဂိုးမသွင်းနိုင်ခြင်း)"
+    if abs(act_tot - exp_tot) >= 2.5:
+        return "High Score Swing (မျှော်မှန်းဂိုးထက် ဂိုးအရေအတွက် အလွန်ကွာဟခြင်း)"
+    if pred_code == "2" and act_code == "1":
+        return "Home Resilience (အိမ်ကွင်းအားသာချက်ကို လျှော့တွက်မိခြင်း)"
