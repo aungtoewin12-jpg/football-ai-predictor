@@ -41,6 +41,49 @@ def get_live_odds_events(odds_key, code):
     r.raise_for_status()
     return r.json()
 
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_asianbookie_html():
+    hdrs = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36"}
+    for path in ("", "index.cfm", "tips.cfm"):
+        try:
+            host = ".".join(["www", "asianbookie", "com"])
+            r = requests.get(f"https://{host}/{path}", headers=hdrs, timeout=12)
+            if r.status_code == 200 and len(r.text) > 1500 and "vs" in r.text.lower():
+                return r.text
+        except Exception:
+            pass
+    return ""
+
+def parse_asianbookie_tips(raw_text):
+    if not raw_text: return []
+    txt = re.sub(r"<[^>]+>", " | ", raw_text)
+    txt = re.sub(r"\s+", " ", txt)
+    tips = []
+    for m in re.finditer(r"([A-Za-z0-9 .'\-]{3,32})\s+(?:vs\.?|v)\s+([A-Za-z0-9 .'\-]{3,32})(.{0,140})", txt, re.I):
+        ht, at, tail = m.group(1).strip(" |:-"), m.group(2).strip(" |:-"), m.group(3)
+        pick_side = ""
+        if re.search(r"\b(over|ov)\b", tail, re.I): pick_side = "Over"
+        elif re.search(r"\b(under|un)\b", tail, re.I): pick_side = "Under"
+        elif re.search(r"\b(draw|x)\b", tail, re.I): pick_side = "Draw"
+        else:
+            nh, na = _norm_team(ht), _norm_team(at)
+            for tok in re.findall(r"[A-Za-z0-9 .'\-]{3,30}", tail):
+                nt = _norm_team(tok)
+                if len(nt) >= 3:
+                    if difflib.SequenceMatcher(None, nt, nh).ratio() >= 0.65: pick_side = ht; break
+                    if difflib.SequenceMatcher(None, nt, na).ratio() >= 0.65: pick_side = at; break
+        if pick_side:
+            tips.append({"home": ht, "away": at, "pick": pick_side, "raw": tail.strip()[:45]})
+    return tips
+
+def match_ab_tip(tips, ht, at):
+    if not tips: return None
+    nh, na = _norm_team(ht), _norm_team(at)
+    best, bsc = None, 0.0
+    for t in tips:
+        sc = (difflib.SequenceMatcher(None, nh, _norm_team(t["home"])).ratio() + difflib.SequenceMatcher(None, na, _norm_team(t["away"])).ratio()) / 2.0
+        if sc > bsc: bsc, best = sc, t
+    return best if bsc >= 0.55 else None
 def _norm_team(name):
     s = re.sub(r"\b(fc|cf|afc|sc|ac|as|ssc|rcd|cd|ud|sd|ca|club|de|del|la|the)\b", "", name.lower())
     return re.sub(r"[^a-z0-9]", "", s)
@@ -81,6 +124,7 @@ def match_bookie_odds(events, ht, at):
     primary = dict(parsed[0])
     primary["all_bookies"] = parsed
     return primary
+
 def ah_to_mm(fav_line, fav_odds, dog_odds):
     g = int(abs(fav_line) + 1e-6)
     frac = round(abs(fav_line) - g, 2)
@@ -199,43 +243,3 @@ def compute_model(done, ht, at, form_n=5, h2h=None, wf=0.30, wh=0.15, home_boost
         rec = [m for m in done if m["home"] == t or m["away"] == t][-form_n:]
         gf = sum(m["hg"] if m["home"] == t else m["ag"] for m in rec) / max(len(rec), 1)
         ga = sum(m["ag"] if m["home"] == t else m["hg"] for m in rec) / max(len(rec), 1)
-        return (sum(hg)/len(hg)/avg_h if hg else 1.0), (sum(hga)/len(hga)/avg_a if hga else 1.0), (sum(ag)/len(ag)/avg_a if ag else 1.0), (sum(aga)/len(aga)/avg_h if aga else 1.0), gf, ga, rec
-    h_ha, h_hd, _, _, h_gf, h_ga, h_rec = st_team(ht)
-    _, _, a_aa, a_ad, a_gf, a_ga, a_rec = st_team(at)
-    bh, ba, fh, fa = h_ha * a_ad * avg_h * home_boost, a_aa * h_hd * avg_a, (h_gf + a_ga) / 2.0, (a_gf + h_ga) / 2.0
-    if h2h:
-        wb = max(0.0, 1.0 - wf - wh)
-        hh, ha = sum(m["hg"] if m["home"] == ht else m["ag"] for m in h2h) / len(h2h), sum(m["ag"] if m["home"] == ht else m["hg"] for m in h2h) / len(h2h)
-        lh, la = max(0.2, wb * bh + wf * fh + wh * hh), max(0.2, wb * ba + wf * fa + wh * ha)
-    else:
-        wb = max(0.0, 1.0 - wf)
-        lh, la = max(0.2, wb * bh + wf * fh), max(0.2, wb * ba + wf * fa)
-    mat, hw, dr, aw, o25, btts, bsc, bp = [], 0.0, 0.0, 0.0, 0.0, 0.0, (0, 0), -1.0
-    for h in range(9):
-        ph = math.exp(-lh) * (lh ** h) / math.factorial(h)
-        for a in range(9):
-            p = ph * math.exp(-la) * (la ** a) / math.factorial(a)
-            if (h, a) == (0, 0): p *= max(0.1, 1.0 - lh * la * rho)
-            elif (h, a) == (1, 0): p *= max(0.1, 1.0 + la * rho)
-            elif (h, a) == (0, 1): p *= max(0.1, 1.0 + lh * rho)
-            elif (h, a) == (1, 1): p *= max(0.1, 1.0 - rho)
-            mat.append((h, a, p))
-            if p > bp: bsc, bp = (h, a), p
-            if h > a: hw += p
-            elif h == a: dr += p
-            else: aw += p
-            if h + a > 2: o25 += p
-            if h > 0 and a > 0: btts += p
-    tp = hw + dr + aw
-    return {"hw": hw/tp, "dr": dr/tp, "aw": aw/tp, "o25": o25/tp, "btts": btts/tp, "bsc": bsc, "bp": bp/tp, "lh": lh, "la": la, "mat": [(h, a, p/tp) for h, a, p in mat], "h_gf": h_gf, "h_ga": h_ga, "a_gf": a_gf, "a_ga": a_ga, "h_rec": h_rec, "a_rec": a_rec}
-
-def diagnose_miss(rd, pred_code, pred_p, hg, ag):
-    act_code = "1" if hg > ag else ("X" if hg == ag else "2")
-    if pred_code == act_code: return "မှန်ကန်သည် (Correct)"
-    exp_tot, act_tot = rd["lh"] + rd["la"], hg + ag
-    if pred_p >= 0.60: return "Upset / Overconfidence (60%+ နိုင်ခြေပေးသော်လည်း ရှုံး/သရေကျ)"
-    if act_code == "X" and abs(rd["hw"] - rd["aw"]) < 0.18: return "Draw Trap (ခြေစွမ်းနီးစပ်ပြီး သရေကျသွားခြင်း)"
-    if act_tot == 0 and exp_tot >= 2.4: return "Finishing Variance (xG မြင့်သော်လည်း ဂိုးမသွင်းနိုင်ခြင်း)"
-    if abs(act_tot - exp_tot) >= 2.5: return "High Score Swing (မျှော်မှန်းဂိုးထက် ဂိုးအရေအတွက် အလွန်ကွာဟခြင်း)"
-    if pred_code == "2" and act_code == "1": return "Home Resilience (အိမ်ကွင်းအားသာချက်ကို လျှော့တွက်မိခြင်း)"
-    return "Form / Tactical Shift (လတ်တလော ခြေစွမ်းနှင့် ကွဲလွဲခြင်း)"
