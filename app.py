@@ -92,7 +92,7 @@ with t_daily:
             except Exception as e:
                 st.caption(f"{lc}: {e}")
             prog.progress((i + 1) / len(sel_lgs)); time.sleep(0.25)
-        if picks:
+                if picks:
             picks.sort(key=lambda x: x["_score"], reverse=True)
             st.success(f"AI Model + AsianBookie နှိုင်းယှဉ်မှုအရ အကောင်းဆုံး Top {min(top_k, len(picks))} ရွေးချယ်မှု")
             st.table([{k: v for k, v in p.items() if not k.startswith("_")} for p in picks[:top_k]])
@@ -102,12 +102,13 @@ with t_daily:
                 k1, k2, k3 = st.columns(3)
                 k1.metric("1X2 Accuracy", f"{(h1/len(fin))*100:.2f}% ({h1}/{len(fin)})"); k2.metric("O/U 2.5 Accuracy", f"{(hou/len(fin))*100:.2f}% ({hou}/{len(fin)})"); k3.metric("Missed", f"{len(ms)} ပွဲ")
             st.markdown("#### ပွဲစဉ်အားလုံး နှိုင်းယှဉ်ဇယား (All Matched Fixtures)")
-                        st.table([{k: v for k, v in p.items() if not k.startswith("_")} for p in picks])
+            st.table([{k: v for k, v in p.items() if not k.startswith("_")} for p in picks])
         else:
             st.warning(f"{tdate} တွင် ပွဲစဉ် မတွေ့ပါ" + (f" (အနီးဆုံးရက်စွဲ: {min(ndates)})" if ndates else ""))
 
 with t_single:
     lname = st.selectbox("Select League (12 Leagues)", list(LEAGUES.keys()), key="s_lg")
+
     code = LEAGUES[lname]
     all_m, done, used_yr = load_auto(token, code, int(season))
     up = [m for m in all_m if m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED")]
