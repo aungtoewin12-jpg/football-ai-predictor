@@ -2,6 +2,7 @@ import difflib, math, os, re, requests, streamlit as st
 
 LEAGUES = {"England — Premier League (PL)": "PL", "England — Championship (ELC)": "ELC", "Spain — La Liga (PD)": "PD", "Germany — Bundesliga (BL1)": "BL1", "Italy — Serie A (SA)": "SA", "France — Ligue 1 (FL1)": "FL1", "Netherlands — Eredivisie (DED)": "DED", "Portugal — Primeira Liga (PPL)": "PPL", "UEFA — Champions League (CL)": "CL", "Brazil — Serie A (BSA)": "BSA", "UEFA — European Championship (EC)": "EC", "FIFA — World Cup (WC)": "WC"}
 ODDS_SPORTS = {"PL": "soccer_epl", "ELC": "soccer_efl_champ", "PD": "soccer_spain_la_liga", "BL1": "soccer_germany_bundesliga", "SA": "soccer_italy_serie_a", "FL1": "soccer_france_ligue_one", "DED": "soccer_netherlands_eredivisie", "PPL": "soccer_portugal_primeira_liga", "CL": "soccer_uefa_champs_league", "BSA": "soccer_brazil_campeonato", "EC": "soccer_uefa_european_championship", "WC": "soccer_fifa_world_cup"}
+ASIAN_PRIORITY = ("pinnacle", "sbobet", "188bet", "dafabet", "1xbet", "betfair_ex_eu", "marathonbet", "unibet_eu", "williamhill")
 
 def _read_secret(keys):
     for k in keys:
@@ -36,13 +37,32 @@ def get_live_odds_events(odds_key, code):
     sport = ODDS_SPORTS.get(code)
     if not odds_key or not sport: return []
     host = ".".join(["api", "the-odds-api", "com"])
-    r = requests.get(f"https://{host}/v4/sports/{sport}/odds", params={"apiKey": odds_key, "regions": "eu,uk", "markets": "h2h,spreads,totals", "oddsFormat": "decimal"}, timeout=15)
+    r = requests.get(f"https://{host}/v4/sports/{sport}/odds", params={"apiKey": odds_key, "regions": "eu,uk,au", "markets": "h2h,spreads,totals", "oddsFormat": "decimal"}, timeout=15)
     r.raise_for_status()
     return r.json()
 
 def _norm_team(name):
     s = re.sub(r"\b(fc|cf|afc|sc|ac|as|ssc|rcd|cd|ud|sd|ca|club|de|del|la|the)\b", "", name.lower())
     return re.sub(r"[^a-z0-9]", "", s)
+
+def _parse_bk_markets(bk, eh_raw, ea_raw):
+    item = {"key": bk.get("key", ""), "bookmaker": bk.get("title", "Bookmaker"), "h2h": None, "spread": None, "total": None}
+    for mkt in bk.get("markets", []):
+        k, outcomes = mkt.get("key"), mkt.get("outcomes", [])
+        if k == "h2h" and len(outcomes) >= 3:
+            oh = next((o["price"] for o in outcomes if o["name"] == eh_raw), None)
+            oa = next((o["price"] for o in outcomes if o["name"] == ea_raw), None)
+            od = next((o["price"] for o in outcomes if o["name"].lower() == "draw"), None)
+            if oh and od and oa: item["h2h"] = (float(oh), float(od), float(oa))
+        elif k == "spreads" and len(outcomes) >= 2:
+            ho = next((o for o in outcomes if o["name"] == eh_raw), None)
+            ao = next((o for o in outcomes if o["name"] == ea_raw), None)
+            if ho and ao and "point" in ho: item["spread"] = (float(ho["point"]), float(ho["price"]), float(ao["price"]))
+        elif k == "totals" and len(outcomes) >= 2:
+            ov = next((o for o in outcomes if o["name"].lower() == "over"), None)
+            un = next((o for o in outcomes if o["name"].lower() == "under"), None)
+            if ov and un and "point" in ov: item["total"] = (float(ov["point"]), float(ov["price"]), float(un["price"]))
+    return item
 
 def match_bookie_odds(events, ht, at):
     if not events: return {}
@@ -55,25 +75,12 @@ def match_bookie_odds(events, ht, at):
     if not best_ev or best_score < 0.52: return {}
     bks = best_ev.get("bookmakers", [])
     if not bks: return {}
-    bk = next((b for b in bks if b.get("key") in ("pinnacle", "betfair_ex_eu", "williamhill", "unibet_eu")), bks[0])
-    out = {"bookmaker": bk.get("title", "Bookmaker"), "h2h": None, "spread": None, "total": None}
     eh_raw, ea_raw = best_ev.get("home_team", ""), best_ev.get("away_team", "")
-    for mkt in bk.get("markets", []):
-        k, outcomes = mkt.get("key"), mkt.get("outcomes", [])
-        if k == "h2h" and len(outcomes) >= 3:
-            oh = next((o["price"] for o in outcomes if o["name"] == eh_raw), None)
-            oa = next((o["price"] for o in outcomes if o["name"] == ea_raw), None)
-            od = next((o["price"] for o in outcomes if o["name"].lower() == "draw"), None)
-            if oh and od and oa: out["h2h"] = (float(oh), float(od), float(oa))
-        elif k == "spreads" and len(outcomes) >= 2:
-            ho = next((o for o in outcomes if o["name"] == eh_raw), None)
-            ao = next((o for o in outcomes if o["name"] == ea_raw), None)
-            if ho and ao and "point" in ho: out["spread"] = (float(ho["point"]), float(ho["price"]), float(ao["price"]))
-        elif k == "totals" and len(outcomes) >= 2:
-            ov = next((o for o in outcomes if o["name"].lower() == "over"), None)
-            un = next((o for o in outcomes if o["name"].lower() == "under"), None)
-            if ov and un and "point" in ov: out["total"] = (float(ov["point"]), float(ov["price"]), float(un["price"]))
-    return out
+    parsed = [_parse_bk_markets(b, eh_raw, ea_raw) for b in bks]
+    parsed.sort(key=lambda x: ASIAN_PRIORITY.index(x["key"]) if x["key"] in ASIAN_PRIORITY else 99)
+    primary = dict(parsed[0])
+    primary["all_bookies"] = parsed
+    return primary
 def ah_to_mm(fav_line, fav_odds, dog_odds):
     g = int(abs(fav_line) + 1e-6)
     frac = round(abs(fav_line) - g, 2)
@@ -150,9 +157,9 @@ def ai_verdict(mat, fav, dog, fh, fair_b, bk_b, fair_t, bk_t):
     b_pick, b_ev, b_msg = "N/A", 0.0, "ကြေးပုံစံ မှားယွင်းနေပါသည်"
     if cbp:
         ev_fav = mm_stats(mat, cbp[0], cbp[1], True, fh)["ev"]
-        if ev_fav >= 0.06: b_pick, b_ev, b_msg = f"{fav} (အပေါ်)", ev_fav, f"STRONG VALUE: {fav} (အပေါ်) ကို ရွေးသင့်သည် — Fair ({fair_b}) ထက် Bookie ({bk_b}) သက်သာသည် (EV {ev_fav*100:+.1f}%)"
+        if ev_fav >= 0.06: b_pick, b_ev, b_msg = f"{fav} (အပေါ်)", ev_fav, f"STRONG VALUE: {fav} (အပေါ်) ကို ရွေးသင့်သည် — Fair ({fair_b}) ထက် Asian Bookie ({bk_b}) သက်သာသည် (EV {ev_fav*100:+.1f}%)"
         elif ev_fav >= 0.02: b_pick, b_ev, b_msg = f"{fav} (အပေါ်)", ev_fav, f"SLIGHT EDGE: {fav} (အပေါ်) အနည်းငယ် အားသာသည် — Fair ({fair_b}) vs Bookie ({bk_b}) (EV {ev_fav*100:+.1f}%)"
-        elif ev_fav <= -0.06: b_pick, b_ev, b_msg = f"{dog} (အောက်)", -ev_fav, f"STRONG VALUE: {dog} (အောက်) ကို ရွေးသင့်သည် — Bookie က {fav} ကို ကြေးပြင်း ({bk_b} vs Fair {fair_b}) ဖွင့်ထားသည် (EV {-ev_fav*100:+.1f}%)"
+        elif ev_fav <= -0.06: b_pick, b_ev, b_msg = f"{dog} (အောက်)", -ev_fav, f"STRONG VALUE: {dog} (အောက်) ကို ရွေးသင့်သည် — Asian Bookie က {fav} ကို ကြေးပြင်း ({bk_b} vs Fair {fair_b}) ဖွင့်ထားသည် (EV {-ev_fav*100:+.1f}%)"
         elif ev_fav <= -0.02: b_pick, b_ev, b_msg = f"{dog} (အောက်)", -ev_fav, f"SLIGHT EDGE: {dog} (အောက်) အနည်းငယ် အားသာသည် — Bookie ({bk_b}) က Fair ({fair_b}) ထက် မာနေသည် (EV {-ev_fav*100:+.1f}%)"
         else: b_pick, b_ev, b_msg = "SKIP (မျှခြေ)", abs(ev_fav), f"NO EDGE / SKIP: ဘော်ဒီကြေး မျှခြေနီးပါး ဖြစ်နေသည် (Fair {fair_b} vs Bookie {bk_b} | EV {ev_fav*100:+.1f}%)"
     t_pick, t_ev, t_msg = "N/A", 0.0, "ဂိုးပေါင်းကြေး မှားယွင်းနေပါသည်"
