@@ -48,16 +48,17 @@ def fetch_asianbookie_html():
         try:
             host = ".".join(["www", "asianbookie", "com"])
             r = requests.get(f"https://{host}/{path}", headers=hdrs, timeout=12)
-            if r.status_code == 200 and len(r.text) > 1500 and "vs" in r.text.lower():
-                return r.text
-        except Exception:
-            pass
+            if r.status_code == 200 and len(r.text) > 1500 and "vs" in r.text.lower(): return r.text
+        except Exception: pass
     return ""
+
+def _norm_team(name):
+    s = re.sub(r"\b(fc|cf|afc|sc|ac|as|ssc|rcd|cd|ud|sd|ca|club|de|del|la|the)\b", "", name.lower())
+    return re.sub(r"[^a-z0-9]", "", s)
 
 def parse_asianbookie_tips(raw_text):
     if not raw_text: return []
-    txt = re.sub(r"<[^>]+>", " | ", raw_text)
-    txt = re.sub(r"\s+", " ", txt)
+    txt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " | ", raw_text))
     tips = []
     for m in re.finditer(r"([A-Za-z0-9 .'\-]{3,32})\s+(?:vs\.?|v)\s+([A-Za-z0-9 .'\-]{3,32})(.{0,140})", txt, re.I):
         ht, at, tail = m.group(1).strip(" |:-"), m.group(2).strip(" |:-"), m.group(3)
@@ -72,8 +73,7 @@ def parse_asianbookie_tips(raw_text):
                 if len(nt) >= 3:
                     if difflib.SequenceMatcher(None, nt, nh).ratio() >= 0.65: pick_side = ht; break
                     if difflib.SequenceMatcher(None, nt, na).ratio() >= 0.65: pick_side = at; break
-        if pick_side:
-            tips.append({"home": ht, "away": at, "pick": pick_side, "raw": tail.strip()[:45]})
+        if pick_side: tips.append({"home": ht, "away": at, "pick": pick_side, "raw": tail.strip()[:45]})
     return tips
 
 def match_ab_tip(tips, ht, at):
@@ -84,10 +84,6 @@ def match_ab_tip(tips, ht, at):
         sc = (difflib.SequenceMatcher(None, nh, _norm_team(t["home"])).ratio() + difflib.SequenceMatcher(None, na, _norm_team(t["away"])).ratio()) / 2.0
         if sc > bsc: bsc, best = sc, t
     return best if bsc >= 0.55 else None
-def _norm_team(name):
-    s = re.sub(r"\b(fc|cf|afc|sc|ac|as|ssc|rcd|cd|ud|sd|ca|club|de|del|la|the)\b", "", name.lower())
-    return re.sub(r"[^a-z0-9]", "", s)
-
 def _parse_bk_markets(bk, eh_raw, ea_raw):
     item = {"key": bk.get("key", ""), "bookmaker": bk.get("title", "Bookmaker"), "h2h": None, "spread": None, "total": None}
     for mkt in bk.get("markets", []):
@@ -132,9 +128,7 @@ def ah_to_mm(fav_line, fav_odds, dog_odds):
     if frac == 0.0: adj = max(-90, min(90, edge_pct))
     elif frac == 0.25: adj = max(-90, min(-10, -35 + edge_pct))
     elif frac == 0.50: adj = max(-90, min(-10, -65 + edge_pct))
-    else:
-        g += 1
-        adj = max(10, min(90, 45 + edge_pct))
+    else: g += 1; adj = max(10, min(90, 45 + edge_pct))
     return format_mm(g, adj / 100.0)
 
 def total_to_mm(pt, over_odds, under_odds):
@@ -144,9 +138,7 @@ def total_to_mm(pt, over_odds, under_odds):
     if frac == 0.0: adj = max(-90, min(90, edge_pct))
     elif frac == 0.25: adj = max(10, min(90, 45 + edge_pct))
     elif frac == 0.50: adj = max(10, min(90, 75 + edge_pct))
-    else:
-        g += 1
-        adj = max(-90, min(-10, -45 + edge_pct))
+    else: g += 1; adj = max(-90, min(-10, -45 + edge_pct))
     return format_mm(g, adj / 100.0)
 
 def clean_list(raw):
@@ -154,8 +146,7 @@ def clean_list(raw):
     for m in raw:
         ft = m.get("score", {}).get("fullTime", {})
         ht, at = m.get("homeTeam", {}).get("name"), m.get("awayTeam", {}).get("name")
-        if ht and at:
-            res.append({"id": m.get("id"), "utc": str(m.get("utcDate", "")), "date": str(m.get("utcDate", ""))[:10], "status": m.get("status", ""), "md": m.get("matchday", "-"), "comp": m.get("competition", {}).get("name", ""), "home": ht, "away": at, "hg": int(ft["home"]) if ft.get("home") is not None else None, "ag": int(ft["away"]) if ft.get("away") is not None else None})
+        if ht and at: res.append({"id": m.get("id"), "utc": str(m.get("utcDate", "")), "date": str(m.get("utcDate", ""))[:10], "status": m.get("status", ""), "md": m.get("matchday", "-"), "comp": m.get("competition", {}).get("name", ""), "home": ht, "away": at, "hg": int(ft["home"]) if ft.get("home") is not None else None, "ag": int(ft["away"]) if ft.get("away") is not None else None})
     res.sort(key=lambda x: x["utc"])
     return res
 
@@ -176,8 +167,7 @@ def parse_mm(text):
 
 def format_mm(g, adj):
     pct = int(round(abs(adj) * 100))
-    if pct == 0: return "0=" if g == 0 else f"{g}="
-    return f"{g}{'+' if adj > 0 else '-'}{pct}"
+    return ("0=" if g == 0 else f"{g}=") if pct == 0 else f"{g}{'+' if adj > 0 else '-'}{pct}"
 
 def mm_stats(mat, g, adj, body=True, fh=True):
     w = sum(p for h, a, p in mat if (((h - a) if fh else (a - h)) if body else (h + a)) > g)
@@ -190,8 +180,7 @@ def mm_stats(mat, g, adj, body=True, fh=True):
 
 def fair_mm_line(mat, body=True, fh=True):
     best_str, best_abs = "0=", 999.0
-    candidates = [(0, 0.0)] + [(0, -k / 100.0) for k in range(10, 100, 10)] + [(g, k / 100.0) for g in range(1, 6) for k in range(90, -100, -10)]
-    for g, adj in candidates:
+    for g, adj in [(0, 0.0)] + [(0, -k / 100.0) for k in range(10, 100, 10)] + [(g, k / 100.0) for g in range(1, 6) for k in range(90, -100, -10)]:
         ev = abs(mm_stats(mat, g, adj, body, fh)["ev"])
         if ev < best_abs: best_abs, best_str = ev, format_mm(g, adj)
     return best_str
@@ -243,3 +232,6 @@ def compute_model(done, ht, at, form_n=5, h2h=None, wf=0.30, wh=0.15, home_boost
         rec = [m for m in done if m["home"] == t or m["away"] == t][-form_n:]
         gf = sum(m["hg"] if m["home"] == t else m["ag"] for m in rec) / max(len(rec), 1)
         ga = sum(m["ag"] if m["home"] == t else m["hg"] for m in rec) / max(len(rec), 1)
+        return (sum(hg)/len(hg)/avg_h if hg else 1.0), (sum(hga)/len(hga)/avg_a if hga else 1.0), (sum(ag)/len(ag)/avg_a if ag else 1.0), (sum(aga)/len(aga)/avg_h if aga else 1.0), gf, ga, rec
+    h_ha, h_hd, _, _, h_gf, h_ga, h_rec = st_team(ht)
+    _, _, a_aa, a_ad, a_gf, a_ga, a_rec = st_team(at)
