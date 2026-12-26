@@ -105,7 +105,7 @@ with t_daily:
             st.table([{k: v for k, v in p.items() if not k.startswith("_")} for p in picks])
         else:
             st.warning(f"{tdate} တွင် ပွဲစဉ် မတွေ့ပါ" + (f" (အနီးဆုံးရက်စွဲ: {min(ndates)})" if ndates else ""))
-with t_single:
+            with t_single:
     lname = st.selectbox("Select League (12 Leagues)", list(LEAGUES.keys()), key="s_lg")
     code = LEAGUES[lname]
     all_m, done, used_yr = load_auto(token, code, int(season))
@@ -134,13 +134,11 @@ with t_single:
             g1, g2, g3, g4 = st.columns(4)
             g1.metric("Over 2.5", f"{res['o25']*100:.2f}%"); g2.metric("Under 2.5", f"{(1-res['o25'])*100:.2f}%"); g3.metric("BTTS Yes", f"{res['btts']*100:.2f}%"); g4.metric("BTTS No", f"{(1-res['btts'])*100:.2f}%")
             st.caption(f"xG: {ht} {res['lh']:.2f} - {res['la']:.2f} {at}")
-
             st.subheader("3. Model Fair Line vs Asian Bookies & AI Suggestion")
             bk = {}
             if odds_key:
                 try: bk = match_bookie_odds(get_live_odds_events(odds_key, code), ht, at)
                 except Exception as e: st.caption(f"The Odds API: {e}")
-
             mk = f"{code}_{ht}_{at}_{form_n}_{wf_pct}_{wh_pct}_{h_boost}_{dc_rho}_{bool(bk)}"
             def_fav = 1 if (bk.get("spread") and bk["spread"][0] > 0) else (0 if res["hw"] >= res["aw"] else 1)
             fav = st.radio("Favorite (အပေါ်သင်း)", [ht, at], index=def_fav, horizontal=True, key=f"fv_{mk}")
@@ -153,23 +151,19 @@ with t_single:
             if bk.get("total"):
                 tpt, ovp, unp = bk["total"]
                 bk_tot = total_to_mm(tpt, ovp, unp)
-
             c_cmp1, c_cmp2 = st.columns(2)
             c_cmp1.info(f"မော်ဒယ် Fair Line: ဘော်ဒီ **{fav} {fb}** | ဂိုးပေါင်း **{ft}**")
             if bk: c_cmp2.success(f"Asian Primary ({bk['bookmaker']}): ဘော်ဒီ **{fav} {bk_body}** | ဂိုးပေါင်း **{bk_tot}**")
             else: c_cmp2.warning("Asian Bookie Odds: Sidebar တွင် ODDS_API_KEY ထည့်ပါ သို့မဟုတ် အောက်တွင် ကိုယ်တိုင်ရိုက်ထည့်ပါ")
-
             mc1, mc2, mc3, mc4 = st.columns(4)
             ob, cb = mc1.text_input("ဘော်ဒီ Fair Line", fb, key=f"ob_{mk}_{fh}"), mc2.text_input("ဘော်ဒီ Bookie ကြေး", bk_body, key=f"cb_{mk}_{fh}")
             ot, ct = mc3.text_input("ဂိုးပေါင်း Fair Line", ft, key=f"ot_{mk}"), mc4.text_input("ဂိုးပေါင်း Bookie ကြေး", bk_tot, key=f"ct_{mk}")
-
             verd = ai_verdict(res["mat"], fav, dog, fh, ob, cb, ot, ct)
             st.markdown("#### AI ရွေးချယ်မှု အကြံပြုချက် (AI Smart Suggestion)")
             if "STRONG" in verd["b_msg"] or "SLIGHT" in verd["b_msg"]: st.success(f"**ဘော်ဒီ အကြံပြုချက်:** {verd['b_msg']}")
             else: st.info(f"**ဘော်ဒီ အကြံပြုချက်:** {verd['b_msg']}")
             if "VALUE" in verd["t_msg"]: st.success(f"**ဂိုးပေါင်း အကြံပြုချက်:** {verd['t_msg']}")
             else: st.info(f"**ဂိုးပေါင်း အကြံပြုချက်:** {verd['t_msg']}")
-
             if bk.get("all_bookies"):
                 st.markdown("**Top Asian Bookmakers နှိုင်းယှဉ်ဇယား (Top 5 Bookies)**")
                 top_bks = [b for b in bk["all_bookies"] if b.get("spread") or b.get("total")][:5] or bk["all_bookies"][:5]
@@ -189,7 +183,6 @@ with t_single:
                         tot_col = f"{mm_t} (O/U {tpt:g})"
                     bk_rows.append({"Bookmaker": b_item["bookmaker"], "ဘော်ဒီ (မြန်မာ / AH)": body_col, "ဂိုးပေါင်း (မြန်မာ / O/U)": tot_col, "AI Pick (EV)": pick_col})
                 st.table(bk_rows)
-
             drows, obp, cbp, otp, ctp = [], parse_mm(ob), parse_mm(cb), parse_mm(ot), parse_mm(ct)
             if obp and cbp:
                 sc = mm_stats(res["mat"], cbp[0], cbp[1], True, fh)
@@ -198,7 +191,6 @@ with t_single:
                 sc = mm_stats(res["mat"], ctp[0], ctp[1], False, True)
                 drows.append({"Market": "ဂိုးပေါင်း", "Fair vs Bookie": f"{ot} vs {ct}", "ပြည့်/ဝက်နိုင်": f"{sc['win_full']*100:.1f}%/{sc['win_half']*100:.1f}%", "ပြား/ဝက်ရှုံး/ပြည့်ရှုံး": f"{sc['push']*100:.1f}%/{sc['lose_half']*100:.1f}%/{sc['lose_full']*100:.1f}%", "AI Pick": verd["t_pick"], "Value EV": f"{verd['t_ev']*100:+.1f}%", "Stake %": f"{sc['kelly']*100:.1f}%"})
             st.table(drows if drows else [{"Info": "မြန်မာကြေး ပုံစံ (=, 1-50, 1+20, 2+50) ရိုက်ပါ"}])
-
             foh, fod, foa = round(min(50.0, max(1.05, 1.0/max(res["hw"], 0.02))), 2), round(min(50.0, max(1.05, 1.0/max(res["dr"], 0.02))), 2), round(min(50.0, max(1.05, 1.0/max(res["aw"], 0.02))), 2)
             boh, bod, boa = bk["h2h"] if bk.get("h2h") else (foh, fod, foa)
             ah_opts = [-2.0, -1.75, -1.5, -1.25, -1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5]
