@@ -82,7 +82,7 @@ with t_daily:
             st.table([{k: v for k, v in p.items() if not k.startswith("_")} for p in picks])
         else:
             st.warning(f"{tdate} တွင် ပွဲစဉ် မတွေ့ပါ" + (f" (အနီးဆုံးရက်စွဲ: {min(ndates)})" if ndates else ""))
-            with t_single:
+with t_single:
     lname = st.selectbox("Select League (12 Leagues)", list(LEAGUES.keys()), key="s_lg")
     code = LEAGUES[lname]
     all_m, done, used_yr = load_auto(token, code, int(season))
