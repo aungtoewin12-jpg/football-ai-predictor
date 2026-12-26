@@ -34,7 +34,7 @@ if not token:
 t_single, t_daily = st.tabs(["Single Match & Asian Bookies", "Daily Top Picks & Accuracy Report"])
 
 with t_daily:
-    st.subheader("Daily Top Picks & Asian Bookie Comparison (12 Leagues)")
+    st.subheader("Daily Top Picks & Clear AI Suggestions (12 Leagues)")
     sel_lgs = st.multiselect("စကင်ဖတ်မည့် League များ ရွေးချယ်ပါ", list(LEAGUES.keys()), default=list(LEAGUES.keys())[:6], key="d_lgs")
     dc1, dc2 = st.columns(2)
     tdate = dc1.date_input("ရက်စွဲ (Date)", value=datetime.date.today(), key="d_dt")
@@ -58,17 +58,22 @@ with t_daily:
                             fav_d, dog_d = (m["home"], m["away"]) if fh_d else (m["away"], m["home"])
                             fb, ft = fair_mm_line(rd["mat"], True, fh_d), fair_mm_line(rd["mat"], False, True)
                             bk = match_bookie_odds(bk_evs, m["home"], m["away"])
-                            bk_str, ai_sug = "-", f"{tp} (Model)"
+                            bk_str = "-"
+                            body_sug = f"ဘော်ဒီ: {fav_d} (Fair {fb})"
+                            goal_sug = f"ဂိုးပေါ် Over 2.5 ({rd['o25']*100:.0f}%)" if rd["o25"] >= 0.52 else (f"ဂိုးအောက် Under 2.5 ({(1-rd['o25'])*100:.0f}%)" if rd["o25"] <= 0.48 else f"ဂိုးမျှခြေ (Fair {ft})")
                             if bk.get("spread"):
                                 pt, hp, ap = bk["spread"]
                                 bk_b = ah_to_mm(pt, hp, ap) if fh_d else ah_to_mm(-pt, ap, hp)
-                                bk_str = f"{fav_d} {bk_b} ({bk['bookmaker']})"
-                                v = ai_verdict(rd["mat"], fav_d, dog_d, fh_d, fb, bk_b, ft, ft)
-                                ai_sug = f"{v['b_pick']} ({v['b_ev']*100:+.1f}%)"
+                                bk_t = total_to_mm(*bk["total"]) if bk.get("total") else ft
+                                bk_str = f"ဘော်ဒီ {fav_d} {bk_b} | ဂိုး {bk_t}"
+                                v = ai_verdict(rd["mat"], fav_d, dog_d, fh_d, fb, bk_b, ft, bk_t)
+                                body_sug = f"{v['b_pick']} (EV {v['b_ev']*100:+.1f}%)" if "SKIP" not in v["b_pick"] else f"ဘော်ဒီ ရှောင်ရန် (မျှခြေ)"
+                                if bk.get("total"):
+                                    goal_sug = f"{v['t_pick']} (EV {v['t_ev']*100:+.1f}%)" if "SKIP" not in v["t_pick"] else f"ဂိုးပေါင်း ရှောင်ရန် (မျှခြေ)"
                             acode = ("1" if m["hg"] > m["ag"] else ("X" if m["hg"] == m["ag"] else "2")) if is_fin else ""
                             ok1 = (pcode == acode) if is_fin else None
                             okou = ((rd["o25"] >= 0.5) == ((m["hg"] + m["ag"]) > 2)) if is_fin else None
-                            picks.append({"League": lc, "Time": m["utc"][11:16], "Match": f"{m['home']} vs {m['away']}", "Model Fair": f"{fav_d} {fb}", "Asian Bookie": bk_str, "AI Suggestion": ai_sug, "Win %": round(tprob*100, 1), "Actual": f"{m['hg']}-{m['ag']} ({acode})" if is_fin else m["status"], "Check": ("PASS" if ok1 else "MISS") if is_fin else "WAIT", "Report": diagnose_miss(rd, pcode, tprob, m["hg"], m["ag"]) if is_fin else "Upcoming", "_fin": is_fin, "_ok1": ok1, "_okou": okou})
+                            picks.append({"League": lc, "Time": m["utc"][11:16], "Match": f"{m['home']} vs {m['away']}", "Model Fair": f"{fav_d} {fb} | ဂိုး {ft}", "Asian Bookie": bk_str, "AI Body Pick (ဘော်ဒီ)": body_sug, "AI Goal Pick (ဂိုးပေါင်း)": goal_sug, "Win %": round(tprob*100, 1), "Actual": f"{m['hg']}-{m['ag']} ({acode})" if is_fin else m["status"], "Check": ("PASS" if ok1 else "MISS") if is_fin else "WAIT", "Report": diagnose_miss(rd, pcode, tprob, m["hg"], m["ag"]) if is_fin else "Upcoming", "_fin": is_fin, "_ok1": ok1, "_okou": okou})
             except Exception as e:
                 st.caption(f"{lc}: {e}")
             prog.progress((i + 1) / len(sel_lgs)); time.sleep(0.25)
