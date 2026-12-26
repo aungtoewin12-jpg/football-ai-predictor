@@ -133,3 +133,43 @@ with t_single:
             c_cmp1.info(f"မော်ဒယ် Fair Line: ဘော်ဒီ **{fav} {fb}** | ဂိုးပေါင်း **{ft}**")
             if bk: c_cmp2.success(f"Bookie Live ({bk['bookmaker']}): ဘော်ဒီ **{fav} {bk_body}** | ဂိုးပေါင်း **{bk_tot}**")
             else: c_cmp2.warning("Bookie Live Odds: Sidebar တွင် ODDS_API_KEY ထည့်ပါ သို့မဟုတ် အောက်တွင် ကိုယ်တိုင်ရိုက်ထည့်ပါ")
+            mc1, mc2, mc3, mc4 = st.columns(4)
+            ob, cb = mc1.text_input("ဘော်ဒီ Fair Line", fb, key=f"ob_{mk}_{fh}"), mc2.text_input("ဘော်ဒီ Bookie ကြေး", bk_body, key=f"cb_{mk}_{fh}")
+            ot, ct = mc3.text_input("ဂိုးပေါင်း Fair Line", ft, key=f"ot_{mk}"), mc4.text_input("ဂိုးပေါင်း Bookie ကြေး", bk_tot, key=f"ct_{mk}")
+            verd = ai_verdict(res["mat"], fav, dog, fh, ob, cb, ot, ct)
+            st.markdown("#### AI ရွေးချယ်မှု အကြံပြုချက် (AI Smart Suggestion)")
+            if "STRONG" in verd["b_msg"] or "SLIGHT" in verd["b_msg"]: st.success(f"**ဘော်ဒီ အကြံပြုချက်:** {verd['b_msg']}")
+            else: st.info(f"**ဘော်ဒီ အကြံပြုချက်:** {verd['b_msg']}")
+            if "VALUE" in verd["t_msg"]: st.success(f"**ဂိုးပေါင်း အကြံပြုချက်:** {verd['t_msg']}")
+            else: st.info(f"**ဂိုးပေါင်း အကြံပြုချက်:** {verd['t_msg']}")
+            drows, obp, cbp, otp, ctp = [], parse_mm(ob), parse_mm(cb), parse_mm(ot), parse_mm(ct)
+            if obp and cbp:
+                sc = mm_stats(res["mat"], cbp[0], cbp[1], True, fh)
+                drows.append({"Market": f"ဘော်ဒီ ({fav})", "Fair vs Bookie": f"{ob} vs {cb}", "ပြည့်/ဝက်နိုင်": f"{sc['win_full']*100:.1f}%/{sc['win_half']*100:.1f}%", "ပြား/ဝက်ရှုံး/ပြည့်ရှုံး": f"{sc['push']*100:.1f}%/{sc['lose_half']*100:.1f}%/{sc['lose_full']*100:.1f}%", "AI Pick": verd["b_pick"], "Value EV": f"{verd['b_ev']*100:+.1f}%", "Stake %": f"{sc['kelly']*100:.1f}%"})
+            if otp and ctp:
+                sc = mm_stats(res["mat"], ctp[0], ctp[1], False, True)
+                drows.append({"Market": "ဂိုးပေါင်း", "Fair vs Bookie": f"{ot} vs {ct}", "ပြည့်/ဝက်နိုင်": f"{sc['win_full']*100:.1f}%/{sc['win_half']*100:.1f}%", "ပြား/ဝက်ရှုံး/ပြည့်ရှုံး": f"{sc['push']*100:.1f}%/{sc['lose_half']*100:.1f}%/{sc['lose_full']*100:.1f}%", "AI Pick": verd["t_pick"], "Value EV": f"{verd['t_ev']*100:+.1f}%", "Stake %": f"{sc['kelly']*100:.1f}%"})
+            st.table(drows if drows else [{"Info": "မြန်မာကြေး ပုံစံ (=, 1-50, 1+20, 2+50) ရိုက်ပါ"}])
+            foh, fod, foa = round(min(50.0, max(1.05, 1.0/max(res["hw"], 0.02))), 2), round(min(50.0, max(1.05, 1.0/max(res["dr"], 0.02))), 2), round(min(50.0, max(1.05, 1.0/max(res["aw"], 0.02))), 2)
+            boh, bod, boa = bk["h2h"] if bk.get("h2h") else (foh, fod, foa)
+            ah_opts = [-2.0, -1.75, -1.5, -1.25, -1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5]
+            def_ah = bk["spread"][0] if (bk.get("spread") and bk["spread"][0] in ah_opts) else round((res["la"] - res["lh"]) * 4) / 4
+            b_idx = min(range(len(ah_opts)), key=lambda idx: abs(ah_opts[idx] - def_ah))
+            def_aho = bk["spread"][1] if bk.get("spread") else 1.90
+            oc1, oc2, oc3, oc4 = st.columns(4)
+            oh, ch = oc1.number_input("Home Fair", 1.01, 50.0, foh, 0.05, key=f"oh_{mk}"), oc1.number_input("Home Bookie", 1.01, 50.0, float(boh), 0.05, key=f"ch_{mk}")
+            od, cd = oc2.number_input("Draw Fair", 1.01, 50.0, fod, 0.05, key=f"od_{mk}"), oc2.number_input("Draw Bookie", 1.01, 50.0, float(bod), 0.05, key=f"cd_{mk}")
+            oa, ca = oc3.number_input("Away Fair", 1.01, 50.0, foa, 0.05, key=f"oa_{mk}"), oc3.number_input("Away Bookie", 1.01, 50.0, float(boa), 0.05, key=f"ca_{mk}")
+            ah_l, ah_o = oc4.selectbox("Home AH Line", ah_opts, index=b_idx, key=f"ah_{mk}"), oc4.number_input("Home AH Odds", 1.05, 10.0, float(def_aho), 0.05, key=f"aho_{mk}")
+            io, ic = [1/oh, 1/od, 1/oa], [1/ch, 1/cd, 1/ca]
+            fo, fc = [x/sum(io) for x in io], [x/sum(ic) for x in ic]
+            ahr = eval_ah(res["mat"], float(ah_l), float(ah_o), True)
+            st.table([{"Market": f"{ht} (1)", "Fair->Bookie": f"{oh:.2f}->{ch:.2f}", "Implied": f"{fo[0]*100:.1f}%->{fc[0]*100:.1f}%", "Model": f"{res['hw']*100:.1f}%", "Edge/EV": f"{(res['hw']-fc[0])*100:+.1f}%"}, {"Market": "Draw (X)", "Fair->Bookie": f"{od:.2f}->{cd:.2f}", "Implied": f"{fo[1]*100:.1f}%->{fc[1]*100:.1f}%", "Model": f"{res['dr']*100:.1f}%", "Edge/EV": f"{(res['dr']-fc[1])*100:+.1f}%"}, {"Market": f"{at} (2)", "Fair->Bookie": f"{oa:.2f}->{ca:.2f}", "Implied": f"{fo[2]*100:.1f}%->{fc[2]*100:.1f}%", "Model": f"{res['aw']*100:.1f}%", "Edge/EV": f"{(res['aw']-fc[2])*100:+.1f}%"}, {"Market": f"{ht} AH ({ah_l:+g})", "Fair->Bookie": f"@{ah_o:.2f}", "Implied": f"{(1/ah_o)*100:.1f}%", "Model": "-", "Edge/EV": f"EV {ahr['ev']*100:+.1f}%"}])
+            st.subheader(f"4. Current Team Form (Last {form_n} Matches)")
+            f1, f2 = st.columns(2)
+            f1.markdown(f"**{ht}** (GF: `{res['h_gf']:.2f}` | GA: `{res['h_ga']:.2f}`)"); f1.table([{"Date": m["date"], "Match": f"{m['home']} vs {m['away']}", "Score": f"{m['hg']}-{m['ag']}"} for m in reversed(res["h_rec"])])
+            f2.markdown(f"**{at}** (GF: `{res['a_gf']:.2f}` | GA: `{res['a_ga']:.2f}`)"); f2.table([{"Date": m["date"], "Match": f"{m['home']} vs {m['away']}", "Score": f"{m['hg']}-{m['ag']}"} for m in reversed(res["a_rec"])])
+            st.subheader(f"5. Head-to-Head History ({len(h2h)} Matches)")
+            hwc, awc = sum(1 for m in h2h if (m["home"]==ht and m["hg"]>m["ag"]) or (m["away"]==ht and m["ag"]>m["hg"])), sum(1 for m in h2h if (m["home"]==at and m["hg"]>m["ag"]) or (m["away"]==at and m["ag"]>m["hg"]))
+            s1, s2, s3 = st.columns(3); s1.metric(f"{ht} Wins", hwc); s2.metric("Draws", len(h2h)-hwc-awc); s3.metric(f"{at} Wins", awc)
+            st.table([{"Date": m["date"], "Comp": m["comp"] or code, "Home": m["home"], "Score": f"{m['hg']}-{m['ag']}", "Away": m["away"]} for m in reversed(h2h)] if h2h else [{"Info": "မှတ်တမ်း မတွေ့သေးပါ"}])
