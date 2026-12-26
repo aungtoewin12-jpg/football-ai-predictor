@@ -82,7 +82,7 @@ with t_daily:
                                 ab_p = ab_m["pick"]
                                 ab_pick_str = f"{ab_p} ({ab_m['raw']})" if ab_m["raw"] else ab_p
                                 ai_target = m["home"] if pcode == "1" else (m["away"] if pcode == "2" else "Draw")
-                                                                is_agree = (ab_p == ai_target) or (ab_p == "Over" and rd["o25"] >= 0.52) or (ab_p == "Under" and rd["o25"] <= 0.48)
+                                is_agree = (ab_p == ai_target) or (ab_p == "Over" and rd["o25"] >= 0.52) or (ab_p == "Under" and rd["o25"] <= 0.48)
                                 agree_str = "AGREE (နှစ်ခုလုံးတူညီ)" if is_agree else "DISAGREE (ကွဲလွဲ)"
                                 ab_bonus = 0.08 if is_agree else -0.02
                             acode = ("1" if m["hg"] > m["ag"] else ("X" if m["hg"] == m["ag"] else "2")) if is_fin else ""
