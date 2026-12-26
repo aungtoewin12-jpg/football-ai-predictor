@@ -1,8 +1,8 @@
 import datetime, time, streamlit as st
-from engine import LEAGUES, ah_to_mm, ai_verdict, compute_model, diagnose_miss, eval_ah, fair_mm_line, get_h2h_list, get_live_odds_events, get_odds_token, get_token, load_auto, match_bookie_odds, mm_stats, parse_mm, total_to_mm
+from engine import LEAGUES, ah_to_mm, ai_verdict, compute_model, diagnose_miss, eval_ah, fair_mm_line, fetch_asianbookie_html, get_h2h_list, get_live_odds_events, get_odds_token, get_token, load_auto, match_ab_tip, match_bookie_odds, mm_stats, parse_asianbookie_tips, parse_mm, total_to_mm
 
-st.set_page_config(page_title="Football Pro Dashboard (Asian Bookie & AI)", layout="wide")
-st.title("Football Pro Analysis & Asian Bookie Value Advisor")
+st.set_page_config(page_title="Football Pro Dashboard (AI + AsianBookie)", layout="wide")
+st.title("Football Pro Analysis & AsianBookie Consensus Advisor")
 st.session_state.setdefault("sb_hb", 1.03)
 st.session_state.setdefault("sb_dc", -0.05)
 
@@ -31,15 +31,23 @@ if not token:
     st.info("ဘယ်ဘက် Sidebar (>> ခလုတ်) ကိုဖွင့်ပြီး Football-Data API Token ထည့်ပါ။")
     st.stop()
 
-t_single, t_daily = st.tabs(["Single Match & Asian Bookies", "Daily Top Picks & Accuracy Report"])
+t_single, t_daily = st.tabs(["Single Match & Asian Bookies", "Daily Top 3 / Top 5 & AsianBookie Compare"])
 
 with t_daily:
-    st.subheader("Daily Top Picks & Clear AI Suggestions (12 Leagues)")
+    st.subheader("AI Model vs AsianBookie.com နှိုင်းယှဉ်ချက် & Top 3 / Top 5 ရွေးထုတ်မှု")
     sel_lgs = st.multiselect("စကင်ဖတ်မည့် League များ ရွေးချယ်ပါ", list(LEAGUES.keys()), default=list(LEAGUES.keys())[:6], key="d_lgs")
-    dc1, dc2 = st.columns(2)
+    dc1, dc2, dc3 = st.columns(3)
     tdate = dc1.date_input("ရက်စွဲ (Date)", value=datetime.date.today(), key="d_dt")
     mprob = dc2.slider("အနည်းဆုံး နိုင်ခြေ %", 35, 80, 45, 5, key="d_mp")
-    if st.button("Daily Top Picks စကင်ဖတ်မည်", type="primary", key="d_bt") and sel_lgs:
+    top_k = dc3.radio("ထိပ်ဆုံး ရွေးထုတ်မည့် အရေအတွက်", [3, 5], horizontal=True, key="d_tk")
+
+    with st.expander("AsianBookie.com Tips (Auto-Fetch သို့မဟုတ် ကိုယ်တိုင် Paste ချရန်)", expanded=False):
+        ab_paste = st.text_area("AsianBookie site မှ Tips များကို Copy (Ctrl+A, Ctrl+C) လုပ်ပြီး ဒီနေရာမှာ Paste ချနိုင်ပါသည် (အလွတ်ထားပါက Auto-Fetch စမ်းသပ်ပါမည်)", height=90, key="d_ab")
+
+    if st.button(f"စကင်ဖတ်ပြီး Top {top_k} ရွေးထုတ်မည်", type="primary", key="d_bt") and sel_lgs:
+        raw_ab = ab_paste.strip() if ab_paste.strip() else fetch_asianbookie_html()
+        ab_tips = parse_asianbookie_tips(raw_ab)
+        st.caption(f"AsianBookie Tips Status: ခန့်မှန်းချက် {len(ab_tips)} ပွဲ ဖတ်ယူရရှိပါသည်" if ab_tips else "AsianBookie Auto-Fetch: တိုက်ရိုက်ချိတ်ဆက်ခွင့် ကန့်သတ်ထားပါသည် (အပေါ်ရှိ Box ထဲတွင် Copy/Paste ချ၍ နှိုင်းယှဉ်နိုင်ပါသည်)")
         picks, ndates, prog = [], [], st.progress(0)
         for i, ln in enumerate(sel_lgs):
             lc = LEAGUES[ln]
@@ -58,36 +66,53 @@ with t_daily:
                             fav_d, dog_d = (m["home"], m["away"]) if fh_d else (m["away"], m["home"])
                             fb, ft = fair_mm_line(rd["mat"], True, fh_d), fair_mm_line(rd["mat"], False, True)
                             bk = match_bookie_odds(bk_evs, m["home"], m["away"])
-                            bk_str = "-"
                             body_sug = f"ဘော်ဒီ: {fav_d} (Fair {fb})"
                             goal_sug = f"ဂိုးပေါ် Over 2.5 ({rd['o25']*100:.2f}%)" if rd["o25"] >= 0.52 else (f"ဂိုးအောက် Under 2.5 ({(1-rd['o25'])*100:.2f}%)" if rd["o25"] <= 0.48 else f"ဂိုးမျှခြေ (Fair {ft})")
+                            ev_bonus = 0.0
                             if bk.get("spread"):
                                 pt, hp, ap = bk["spread"]
                                 bk_b = ah_to_mm(pt, hp, ap) if fh_d else ah_to_mm(-pt, ap, hp)
                                 bk_t = total_to_mm(*bk["total"]) if bk.get("total") else ft
-                                bk_str = f"ဘော်ဒီ {fav_d} {bk_b} | ဂိုး {bk_t}"
                                 v = ai_verdict(rd["mat"], fav_d, dog_d, fh_d, fb, bk_b, ft, bk_t)
+                                ev_bonus = max(0.0, v["b_ev"])
                                 body_sug = f"{v['b_pick']} (EV {v['b_ev']*100:+.1f}%)" if "SKIP" not in v["b_pick"] else "ဘော်ဒီ ရှောင်ရန် (မျှခြေ)"
                                 if bk.get("total"):
                                     goal_sug = f"{v['t_pick']} (EV {v['t_ev']*100:+.1f}%)" if "SKIP" not in v["t_pick"] else "ဂိုးပေါင်း ရှောင်ရန် (မျှခြေ)"
+
+                            ab_m = match_ab_tip(ab_tips, m["home"], m["away"])
+                            ab_pick_str, agree_str, ab_bonus = "-", "No AB Tip", 0.0
+                            if ab_m:
+                                ab_p = ab_m["pick"]
+                                ab_pick_str = f"{ab_p} ({ab_m['raw']})" if ab_m["raw"] else ab_p
+                                ai_target = m["home"] if pcode == "1" else (m["away"] if pcode == "2" else "Draw")
+                                is_agree = (ab_p == ai_target) or (ab_p == "Over" and rd["o25"] >= 0.52) or (ab_p == "Under" and rd["o25"] <= 0.48)
+                                agree_str = "AGREE (နှစ်ခုလုံးတူညီ)" if is_agree else "DISAGREE (ကွဲလွဲ)"
+                                ab_bonus = 0.08 if is_agree else -0.02
+
                             acode = ("1" if m["hg"] > m["ag"] else ("X" if m["hg"] == m["ag"] else "2")) if is_fin else ""
                             ok1 = (pcode == acode) if is_fin else None
                             okou = ((rd["o25"] >= 0.5) == ((m["hg"] + m["ag"]) > 2)) if is_fin else None
-                            picks.append({"League": lc, "Time": m["utc"][11:16], "Match": f"{m['home']} vs {m['away']}", "Model Fair": f"{fav_d} {fb} | ဂိုး {ft}", "Asian Bookie": bk_str, "AI Body Pick (ဘော်ဒီ)": body_sug, "AI Goal Pick (ဂိုးပေါင်း)": goal_sug, "Win %": f"{tprob*100:.2f}%", "Actual": f"{m['hg']}-{m['ag']} ({acode})" if is_fin else m["status"], "Check": ("PASS" if ok1 else "MISS") if is_fin else "WAIT", "Report": diagnose_miss(rd, pcode, tprob, m["hg"], m["ag"]) if is_fin else "Upcoming", "_sort": tprob, "_fin": is_fin, "_ok1": ok1, "_okou": okou})
+                            picks.append({"League": lc, "Time": m["utc"][11:16], "Match": f"{m['home']} vs {m['away']}", "AI Body Pick (ဘော်ဒီ)": body_sug, "AI Goal Pick (ဂိုးပေါင်း)": goal_sug, "AsianBookie Tip": ab_pick_str, "Compare": agree_str, "Win %": f"{tprob*100:.2f}%", "Actual": f"{m['hg']}-{m['ag']} ({acode})" if is_fin else m["status"], "Check": ("PASS" if ok1 else "MISS") if is_fin else "WAIT", "_score": tprob + ev_bonus + ab_bonus, "_fin": is_fin, "_ok1": ok1, "_okou": okou})
             except Exception as e:
                 st.caption(f"{lc}: {e}")
             prog.progress((i + 1) / len(sel_lgs)); time.sleep(0.25)
+
         if picks:
-            picks.sort(key=lambda x: x["_sort"], reverse=True)
+            picks.sort(key=lambda x: x["_score"], reverse=True)
+            st.success(f"AI Model + AsianBookie နှိုင်းယှဉ်မှုအရ အကောင်းဆုံး Top {min(top_k, len(picks))} ရွေးချယ်မှု")
+            st.table([{k: v for k, v in p.items() if not k.startswith("_")} for p in picks[:top_k]])
+
             fin = [p for p in picks if p["_fin"]]
             if fin:
                 h1, hou, ms = sum(1 for p in fin if p["_ok1"]), sum(1 for p in fin if p["_okou"]), [p for p in fin if not p["_ok1"]]
                 k1, k2, k3 = st.columns(3)
                 k1.metric("1X2 Accuracy", f"{(h1/len(fin))*100:.2f}% ({h1}/{len(fin)})"); k2.metric("O/U 2.5 Accuracy", f"{(hou/len(fin))*100:.2f}% ({hou}/{len(fin)})"); k3.metric("Missed", f"{len(ms)} ပွဲ")
+
+            st.markdown("#### ပွဲစဉ်အားလုံး နှိုင်းယှဉ်ဇယား (All Matched Fixtures)")
             st.table([{k: v for k, v in p.items() if not k.startswith("_")} for p in picks])
         else:
             st.warning(f"{tdate} တွင် ပွဲစဉ် မတွေ့ပါ" + (f" (အနီးဆုံးရက်စွဲ: {min(ndates)})" if ndates else ""))
-with t_single:
+            with t_single:
     lname = st.selectbox("Select League (12 Leagues)", list(LEAGUES.keys()), key="s_lg")
     code = LEAGUES[lname]
     all_m, done, used_yr = load_auto(token, code, int(season))
