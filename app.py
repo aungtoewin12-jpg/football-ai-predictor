@@ -106,7 +106,7 @@ with t_daily:
         else:
             st.warning(f"{tdate} တွင် ပွဲစဉ် မတွေ့ပါ" + (f" (အနီးဆုံးရက်စွဲ: {min(ndates)})" if ndates else ""))
             with t_single:
-    lname = st.selectbox("Select League (12 Leagues)", list(LEAGUES.keys()), key="s_lg")
+                lname = st.selectbox("Select League (12 Leagues)", list(LEAGUES.keys()), key="s_lg")
     code = LEAGUES[lname]
     all_m, done, used_yr = load_auto(token, code, int(season))
     up = [m for m in all_m if m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED")]
