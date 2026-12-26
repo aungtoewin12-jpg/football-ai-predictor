@@ -31,7 +31,7 @@ if not token:
     st.info("ဘယ်ဘက် Sidebar (>> ခလုတ်) ကိုဖွင့်ပြီး Football-Data API Token ထည့်ပါ။")
     st.stop()
 
-t_single, t_daily = st.tabs(["Single Match & Asian Bookies", "Daily Top 3 / Top 5 & AsianBookie Compare"])
+t_single, t_daily, t_pro = st.tabs(["Single Match & Asian Bookies", "Daily Top 3 / Top 5 & AsianBookie Compare","Pro Analysis"])
 
 with t_daily:
     st.subheader("AI Model vs AsianBookie.com နှိုင်းယှဉ်ချက် & Top 3 / Top 5 ရွေးထုတ်မှု")
@@ -216,3 +216,125 @@ with t_single:
             f1.markdown(f"**{ht}** (GF: `{res['h_gf']:.2f}` | GA: `{res['h_ga']:.2f}`)"); f1.table([{"Date": m["date"], "Match": f"{m['home']} vs {m['away']}", "Score": f"{m['hg']}-{m['ag']}"} for m in reversed(res["h_rec"])])
             f2.markdown(f"**{at}** (GF: `{res['a_gf']:.2f}` | GA: `{res['a_ga']:.2f}`)"); f2.table([{"Date": m["date"], "Match": f"{m['home']} vs {m['away']}", "Score": f"{m['hg']}-{m['ag']}"} for m in reversed(res["a_rec"])])
             st.subheader(f"5. Head-to-Head History ({len(h2h)} Matches)")
+
+# =====================================================================
+# 🔬 PRO ANALYSIS TAB (Standalone xG + Lineup/Injury + Odds Movement)
+# =====================================================================
+with t_pro:
+    import numpy as np
+    from scipy.stats import poisson
+
+    st.header("🔬 Pro Match Analysis (xG, Lineup & Market Value)")
+    st.caption("မူလစနစ်နှင့် သီးခြားခွဲထုတ်ထားသော အဆင့်မြင့် ခွဲခြမ်းစိတ်ဖြာမှု စနစ်")
+
+    # ၁။ အသင်းအချက်အလက်နှင့် xG ထည့်သွင်းခြင်း
+    p_col1, p_col2 = st.columns(2)
+    with p_col1:
+        st.subheader("🏠 Home Team")
+        p_home = st.text_input("Home Team", "Arsenal", key="pro_h_name")
+        h_gf = st.number_input("Avg Goals For (သွင်းဂိုးပျမ်းမျှ)", 0.0, 5.0, 2.10, 0.05, key="pro_hgf")
+        h_ga = st.number_input("Avg Goals Against (ပေးဂိုးပျမ်းမျှ)", 0.0, 5.0, 0.90, 0.05, key="pro_hga")
+        h_xg = st.number_input("Avg xG (ဂိုးသွင်းနိုင်ခြေ)", 0.0, 5.0, 2.25, 0.05, key="pro_hxg")
+        h_xga = st.number_input("Avg xGA (ဂိုးပေးရနိုင်ခြေ)", 0.0, 5.0, 0.85, 0.05, key="pro_hxga")
+
+    with p_col2:
+        st.subheader("✈️ Away Team")
+        p_away = st.text_input("Away Team", "Chelsea", key="pro_a_name")
+        a_gf = st.number_input("Avg Goals For (သွင်းဂိုးပျမ်းမျှ)", 0.0, 5.0, 1.60, 0.05, key="pro_agf")
+        a_ga = st.number_input("Avg Goals Against (ပေးဂိုးပျမ်းမျှ)", 0.0, 5.0, 1.30, 0.05, key="pro_aga")
+        a_xg = st.number_input("Avg xG (ဂိုးသွင်းနိုင်ခြေ)", 0.0, 5.0, 1.75, 0.05, key="pro_axg")
+        a_xga = st.number_input("Avg xGA (ဂိုးပေးရနိုင်ခြေ)", 0.0, 5.0, 1.20, 0.05, key="pro_axga")
+
+    st.divider()
+
+    # ၂။ Lineup & Injury Impact
+    st.subheader("🏥 Lineup & Injury Impact (ပွဲထွက်လူစာရင်း အကျိုးသက်ရောက်မှု)")
+    ic1, ic2, ic3, ic4 = st.columns(4)
+    with ic1:
+        h_att_out = st.checkbox(f"{p_home}: Key Attacker Out (-15%)", key="pro_hatt")
+    with ic2:
+        h_def_out = st.checkbox(f"{p_home}: Key Defender/GK Out (+15% Opp)", key="pro_hdef")
+    with ic3:
+        a_att_out = st.checkbox(f"{p_away}: Key Attacker Out (-15%)", key="pro_aatt")
+    with ic4:
+        a_def_out = st.checkbox(f"{p_away}: Key Defender/GK Out (+15% Opp)", key="pro_adef")
+
+    st.divider()
+
+    # ၃။ Odds Movement
+    st.subheader("📈 Odds Movement & Value Check (1X2 Decimal Odds)")
+    oc1, oc2, oc3 = st.columns(3)
+    with oc1:
+        p_target = st.selectbox("Target Outcome (စစ်ဆေးလိုသည့်ဘက်)", ["Home Win", "Draw", "Away Win"], key="pro_target")
+    with oc2:
+        p_open = st.number_input("Opening Odds (စဖွင့်ကြေး)", 1.01, 25.0, 1.95, 0.01, key="pro_open")
+    with oc3:
+        p_curr = st.number_input("Current Odds (လက်ရှိကြေး)", 1.01, 25.0, 1.80, 0.01, key="pro_curr")
+
+    # တွက်ချက်မှု ခလုတ်
+    if st.button("🚀 Run Pro Analysis", type="primary", key="pro_run_btn"):
+        # (က) xG Weighted Goals (40% Actual + 60% xG)
+        w_h_for = (h_gf * 0.4) + (h_xg * 0.6) if h_xg > 0 else h_gf
+        w_h_ag = (h_ga * 0.4) + (h_xga * 0.6) if h_xga > 0 else h_ga
+        w_a_for = (a_gf * 0.4) + (a_xg * 0.6) if a_xg > 0 else a_gf
+        w_a_ag = (a_ga * 0.4) + (a_xga * 0.6) if a_xga > 0 else a_ga
+
+        # (ခ) Expected Goals (Lambda) + Home Advantage (1.10)
+        lg_avg = 1.45
+        lam_h = (w_h_for / lg_avg) * (w_a_ag / lg_avg) * lg_avg * 1.10
+        lam_a = (w_a_for / lg_avg) * (w_h_ag / lg_avg) * lg_avg
+
+        # (ဂ) Injury Adjustments
+        if h_att_out: lam_h *= 0.85
+        if h_def_out: lam_a *= 1.15
+        if a_att_out: lam_a *= 0.85
+        if a_def_out: lam_h *= 1.15
+
+        # (ဃ) Poisson Matrix တွက်ချက်ခြင်း
+        max_g = 9
+        matrix = np.zeros((max_g, max_g))
+        for i in range(max_g):
+            for j in range(max_g):
+                matrix[i, j] = poisson.pmf(i, lam_h) * poisson.pmf(j, lam_a)
+
+        prob_h = np.sum(np.tril(matrix, -1)) * 100
+        prob_d = np.sum(np.diag(matrix)) * 100
+        prob_a = np.sum(np.triu(matrix, 1)) * 100
+        prob_o25 = sum(matrix[i, j] for i in range(max_g) for j in range(max_g) if i + j > 2.5) * 100
+        prob_btts = sum(matrix[i, j] for i in range(max_g) for j in range(max_g) if i > 0 and j > 0) * 100
+        fair_ah = lam_h - lam_a
+
+        # (င) Odds Movement & Edge
+        sel_prob = prob_h if p_target == "Home Win" else (prob_d if p_target == "Draw" else prob_a)
+        open_imp = (1.0 / p_open) * 100
+        curr_imp = (1.0 / p_curr) * 100
+        shift = curr_imp - open_imp
+        edge = sel_prob - curr_imp
+
+        if edge >= 5.0 and shift >= 3.0:
+            signal = "🔥 TOP PICK (High Value + Sharp Money)"
+        elif edge >= 5.0:
+            signal = "✅ VALUE BET (AI Edge > 5%)"
+        elif shift >= 5.0:
+            signal = "⚡ STEAM MOVE (Heavy Market Drop)"
+        elif edge < -5.0:
+            signal = "❌ OVERVALUED (Avoid)"
+        else:
+            signal = "⚖️ FAIR MARKET"
+
+        # ရလဒ်များ ပြသခြင်း
+        st.success(f"### 🤖 Pro Analysis Result: {p_home} vs {p_away}")
+        
+        r1, r2, r3, r4 = st.columns(4)
+        r1.metric("Adjusted xG (Lambda)", f"{lam_h:.2f} - {lam_a:.2f}")
+        r2.metric("1X2 Probabilities", f"{prob_h:.1f}% | {prob_d:.1f}% | {prob_a:.1f}%")
+        r3.metric("Over 2.5 / BTTS", f"{prob_o25:.1f}% / {prob_btts:.1f}%")
+        r4.metric("Fair Line (Home)", f"{fair_ah:+.2f}")
+
+        st.markdown("#### 💰 Market Value & Smart Money")
+        v1, v2, v3, v4 = st.columns(4)
+        v1.metric("AI Model Prob", f"{sel_prob:.1f}%")
+        v2.metric("Market Implied Prob", f"{curr_imp:.1f}%", f"{shift:+.1f}% Shift")
+        v3.metric("AI Value Edge", f"{edge:+.1f}%")
+        v4.info(f"**Signal:** {signal}")
+
