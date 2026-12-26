@@ -236,3 +236,6 @@ def diagnose_miss(rd, pred_code, pred_p, hg, ag):
     if pred_p >= 0.60: return "Upset / Overconfidence (60%+ နိုင်ခြေပေးသော်လည်း ရှုံး/သရေကျ)"
     if act_code == "X" and abs(rd["hw"] - rd["aw"]) < 0.18: return "Draw Trap (ခြေစွမ်းနီးစပ်ပြီး သရေကျသွားခြင်း)"
     if act_tot == 0 and exp_tot >= 2.4: return "Finishing Variance (xG မြင့်သော်လည်း ဂိုးမသွင်းနိုင်ခြင်း)"
+    if abs(act_tot - exp_tot) >= 2.5: return "High Score Swing (မျှော်မှန်းဂိုးထက် ဂိုးအရေအတွက် အလွန်ကွာဟခြင်း)"
+    if pred_code == "2" and act_code == "1": return "Home Resilience (အိမ်ကွင်းအားသာချက်ကို လျှော့တွက်မိခြင်း)"
+    return "Form / Tactical Shift (လတ်တလော ခြေစွမ်းနှင့် ကွဲလွဲခြင်း)"
