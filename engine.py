@@ -1,26 +1,7 @@
 import difflib, math, os, re, requests, streamlit as st
 
-LEAGUES = {
-    "England — Premier League (PL)": "PL",
-    "England — Championship (ELC)": "ELC",
-    "Spain — La Liga (PD)": "PD",
-    "Germany — Bundesliga (BL1)": "BL1",
-    "Italy — Serie A (SA)": "SA",
-    "France — Ligue 1 (FL1)": "FL1",
-    "Netherlands — Eredivisie (DED)": "DED",
-    "Portugal — Primeira Liga (PPL)": "PPL",
-    "UEFA — Champions League (CL)": "CL",
-    "Brazil — Serie A (BSA)": "BSA",
-    "UEFA — European Championship (EC)": "EC",
-    "FIFA — World Cup (WC)": "WC",
-}
-
-ODDS_SPORTS = {
-    "PL": "soccer_epl", "ELC": "soccer_efl_champ", "PD": "soccer_spain_la_liga",
-    "BL1": "soccer_germany_bundesliga", "SA": "soccer_italy_serie_a", "FL1": "soccer_france_ligue_one",
-    "DED": "soccer_netherlands_eredivisie", "PPL": "soccer_portugal_primeira_liga", "CL": "soccer_uefa_champs_league",
-    "BSA": "soccer_brazil_campeonato", "EC": "soccer_uefa_european_championship", "WC": "soccer_fifa_world_cup",
-}
+LEAGUES = {"England — Premier League (PL)": "PL", "England — Championship (ELC)": "ELC", "Spain — La Liga (PD)": "PD", "Germany — Bundesliga (BL1)": "BL1", "Italy — Serie A (SA)": "SA", "France — Ligue 1 (FL1)": "FL1", "Netherlands — Eredivisie (DED)": "DED", "Portugal — Primeira Liga (PPL)": "PPL", "UEFA — Champions League (CL)": "CL", "Brazil — Serie A (BSA)": "BSA", "UEFA — European Championship (EC)": "EC", "FIFA — World Cup (WC)": "WC"}
+ODDS_SPORTS = {"PL": "soccer_epl", "ELC": "soccer_efl_champ", "PD": "soccer_spain_la_liga", "BL1": "soccer_germany_bundesliga", "SA": "soccer_italy_serie_a", "FL1": "soccer_france_ligue_one", "DED": "soccer_netherlands_eredivisie", "PPL": "soccer_portugal_primeira_liga", "CL": "soccer_uefa_champs_league", "BSA": "soccer_brazil_campeonato", "EC": "soccer_uefa_european_championship", "WC": "soccer_fifa_world_cup"}
 
 def _read_secret(keys):
     for k in keys:
@@ -169,23 +150,13 @@ def ai_verdict(mat, fav, dog, fh, fair_b, bk_b, fair_t, bk_t):
     cbp, ctp = parse_mm(bk_b), parse_mm(bk_t)
     b_pick, b_ev, b_msg = "N/A", 0.0, "ကြေးပုံစံ မှားယွင်းနေပါသည်"
     if cbp:
-        st_b = mm_stats(mat, cbp[0], cbp[1], True, fh)
-        ev_fav = st_b["ev"]
-        if ev_fav >= 0.06:
-            b_pick, b_ev = f"{fav} (အပေါ်)", ev_fav
-            b_msg = f"STRONG VALUE: {fav} (အပေါ်) ကို ရွေးချယ်သင့်သည် — မော်ဒယ် Fair Line ({fair_b}) ထက် Bookie ကြေး ({bk_b}) က ပိုသက်သာနေသည် (EV {ev_fav*100:+.1f}%)"
-        elif ev_fav >= 0.02:
-            b_pick, b_ev = f"{fav} (အပေါ်)", ev_fav
-            b_msg = f"SLIGHT EDGE: {fav} (အပေါ်) အနည်းငယ် အားသာသည် — Fair Line ({fair_b}) vs Bookie ({bk_b}) (EV {ev_fav*100:+.1f}%)"
-        elif ev_fav <= -0.06:
-            b_pick, b_ev = f"{dog} (အောက်)", -ev_fav
-            b_msg = f"STRONG VALUE: {dog} (အောက်) ကို ရွေးချယ်သင့်သည် — Bookie က {fav} ကို ကြေးအလွန်ပြင်း ({bk_b} vs Fair {fair_b}) ဖွင့်ထားသည် (EV {-ev_fav*100:+.1f}%)"
-        elif ev_fav <= -0.02:
-            b_pick, b_ev = f"{dog} (အောက်)", -ev_fav
-            b_msg = f"SLIGHT EDGE: {dog} (အောက်) အနည်းငယ် အားသာသည် — Bookie ကြေး ({bk_b}) က Fair ({fair_b}) ထက် မာနေသည် (EV {-ev_fav*100:+.1f}%)"
-        else:
-            b_pick, b_ev = "SKIP (မျှခြေ)", abs(ev_fav)
-            b_msg = f"NO EDGE / SKIP: ဘော်ဒီကြေး မျှခြေနီးပါး ဖြစ်နေသည် (Fair {fair_b} vs Bookie {bk_b} | EV {ev_fav*100:+.1f}%)"
-
+        ev_fav = mm_stats(mat, cbp[0], cbp[1], True, fh)["ev"]
+        if ev_fav >= 0.06: b_pick, b_ev, b_msg = f"{fav} (အပေါ်)", ev_fav, f"STRONG VALUE: {fav} (အပေါ်) ကို ရွေးသင့်သည် — Fair ({fair_b}) ထက် Bookie ({bk_b}) သက်သာသည် (EV {ev_fav*100:+.1f}%)"
+        elif ev_fav >= 0.02: b_pick, b_ev, b_msg = f"{fav} (အပေါ်)", ev_fav, f"SLIGHT EDGE: {fav} (အပေါ်) အနည်းငယ် အားသာသည် — Fair ({fair_b}) vs Bookie ({bk_b}) (EV {ev_fav*100:+.1f}%)"
+        elif ev_fav <= -0.06: b_pick, b_ev, b_msg = f"{dog} (အောက်)", -ev_fav, f"STRONG VALUE: {dog} (အောက်) ကို ရွေးသင့်သည် — Bookie က {fav} ကို ကြေးပြင်း ({bk_b} vs Fair {fair_b}) ဖွင့်ထားသည် (EV {-ev_fav*100:+.1f}%)"
+        elif ev_fav <= -0.02: b_pick, b_ev, b_msg = f"{dog} (အောက်)", -ev_fav, f"SLIGHT EDGE: {dog} (အောက်) အနည်းငယ် အားသာသည် — Bookie ({bk_b}) က Fair ({fair_b}) ထက် မာနေသည် (EV {-ev_fav*100:+.1f}%)"
+        else: b_pick, b_ev, b_msg = "SKIP (မျှခြေ)", abs(ev_fav), f"NO EDGE / SKIP: ဘော်ဒီကြေး မျှခြေနီးပါး ဖြစ်နေသည် (Fair {fair_b} vs Bookie {bk_b} | EV {ev_fav*100:+.1f}%)"
     t_pick, t_ev, t_msg = "N/A", 0.0, "ဂိုးပေါင်းကြေး မှားယွင်းနေပါသည်"
     if ctp:
+        ev_ov = mm_stats(mat, ctp[0], ctp[1], False, True)["ev"]
+        if ev_ov >= 0.04: t_pick, t_ev, t_msg = "Over (ဂိုးပေါ်)", ev_ov, f"VALUE OVER: ဂိုးပေါ် (Over {bk_t}) ကို ရွေးသင့်သည် — Fair ({fair_t}) ထက် သက်သာနေသည် (EV {ev_ov*100:+.1f}%)"
