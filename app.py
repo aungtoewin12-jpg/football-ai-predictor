@@ -56,8 +56,7 @@ with t_daily:
                         if tprob * 100 >= mprob:
                             fh_d = rd["hw"] >= rd["aw"]
                             fav_d, dog_d = (m["home"], m["away"]) if fh_d else (m["away"], m["home"])
-                            fb = fair_mm_line(rd["mat"], True, fh_d)
-                            ft = fair_mm_line(rd["mat"], False, True)
+                            fb, ft = fair_mm_line(rd["mat"], True, fh_d), fair_mm_line(rd["mat"], False, True)
                             bk = match_bookie_odds(bk_evs, m["home"], m["away"])
                             bk_str, ai_sug = "-", f"{tp} (Model)"
                             if bk.get("spread"):
@@ -113,19 +112,16 @@ with t_single:
             g1, g2, g3, g4 = st.columns(4)
             g1.metric("Over 2.5", f"{res['o25']*100:.1f}%"); g2.metric("Under 2.5", f"{(1-res['o25'])*100:.1f}%"); g3.metric("BTTS Yes", f"{res['btts']*100:.1f}%"); g4.metric("BTTS No", f"{(1-res['btts'])*100:.1f}%")
             st.caption(f"xG: {ht} {res['lh']:.2f} - {res['la']:.2f} {at}")
-
             st.subheader("3. Model Fair Line vs Bookie Odds & AI Suggestion")
             bk = {}
             if odds_key:
                 try: bk = match_bookie_odds(get_live_odds_events(odds_key, code), ht, at)
                 except Exception as e: st.caption(f"The Odds API: {e}")
-
             mk = f"{code}_{ht}_{at}_{form_n}_{wf_pct}_{wh_pct}_{h_boost}_{dc_rho}_{bool(bk)}"
             def_fav = 1 if (bk.get("spread") and bk["spread"][0] > 0) else (0 if res["hw"] >= res["aw"] else 1)
             fav = st.radio("Favorite (အပေါ်သင်း)", [ht, at], index=def_fav, horizontal=True, key=f"fv_{mk}")
             dog, fh = (at if fav == ht else ht), (fav == ht)
             fb, ft = fair_mm_line(res["mat"], True, fh), fair_mm_line(res["mat"], False, True)
-
             bk_body, bk_tot = fb, ft
             if bk.get("spread"):
                 pt, hp, ap = bk["spread"]
@@ -133,7 +129,6 @@ with t_single:
             if bk.get("total"):
                 tpt, ovp, unp = bk["total"]
                 bk_tot = total_to_mm(tpt, ovp, unp)
-
             c_cmp1, c_cmp2 = st.columns(2)
             c_cmp1.info(f"မော်ဒယ် Fair Line: ဘော်ဒီ **{fav} {fb}** | ဂိုးပေါင်း **{ft}**")
             if bk: c_cmp2.success(f"Bookie Live ({bk['bookmaker']}): ဘော်ဒီ **{fav} {bk_body}** | ဂိုးပေါင်း **{bk_tot}**")
