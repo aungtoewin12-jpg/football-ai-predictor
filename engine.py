@@ -1,40 +1,7 @@
-import difflib
-import math
-import os
-import re
-import requests
-import streamlit as st
+import difflib, math, os, re, requests, streamlit as st
 
-LEAGUES = {
-    "England — Premier League (PL)": "PL",
-    "England — Championship (ELC)": "ELC",
-    "Spain — La Liga (PD)": "PD",
-    "Germany — Bundesliga (BL1)": "BL1",
-    "Italy — Serie A (SA)": "SA",
-    "France — Ligue 1 (FL1)": "FL1",
-    "Netherlands — Eredivisie (DED)": "DED",
-    "Portugal — Primeira Liga (PPL)": "PPL",
-    "UEFA — Champions League (CL)": "CL",
-    "Brazil — Serie A (BSA)": "BSA",
-    "UEFA — European Championship (EC)": "EC",
-    "FIFA — World Cup (WC)": "WC",
-}
-
-ODDS_SPORTS = {
-    "PL": "soccer_epl",
-    "ELC": "soccer_efl_champ",
-    "PD": "soccer_spain_la_liga",
-    "BL1": "soccer_germany_bundesliga",
-    "SA": "soccer_italy_serie_a",
-    "FL1": "soccer_france_ligue_one",
-    "DED": "soccer_netherlands_eredivisie",
-    "PPL": "soccer_portugal_primeira_liga",
-    "CL": "soccer_uefa_champs_league",
-    "BSA": "soccer_brazil_campeonato",
-    "EC": "soccer_uefa_european_championship",
-    "WC": "soccer_fifa_world_cup",
-}
-
+LEAGUES = {"England — Premier League (PL)": "PL", "England — Championship (ELC)": "ELC", "Spain — La Liga (PD)": "PD", "Germany — Bundesliga (BL1)": "BL1", "Italy — Serie A (SA)": "SA", "France — Ligue 1 (FL1)": "FL1", "Netherlands — Eredivisie (DED)": "DED", "Portugal — Primeira Liga (PPL)": "PPL", "UEFA — Champions League (CL)": "CL", "Brazil — Serie A (BSA)": "BSA", "UEFA — European Championship (EC)": "EC", "FIFA — World Cup (WC)": "WC"}
+ODDS_SPORTS = {"PL": "soccer_epl", "ELC": "soccer_efl_champ", "PD": "soccer_spain_la_liga", "BL1": "soccer_germany_bundesliga", "SA": "soccer_italy_serie_a", "FL1": "soccer_france_ligue_one", "DED": "soccer_netherlands_eredivisie", "PPL": "soccer_portugal_primeira_liga", "CL": "soccer_uefa_champs_league", "BSA": "soccer_brazil_campeonato", "EC": "soccer_uefa_european_championship", "WC": "soccer_fifa_world_cup"}
 ASIAN_PRIORITY = ("pinnacle", "sbobet", "188bet", "dafabet", "1xbet", "betfair_ex_eu", "marathonbet", "unibet_eu", "williamhill")
 
 def _read_secret(keys):
@@ -42,20 +9,14 @@ def _read_secret(keys):
         try:
             if k in st.secrets:
                 val = str(st.secrets[k]).strip().strip('"').strip("'")
-                if len(val) >= 15:
-                    return val
-        except Exception:
-            pass
+                if len(val) >= 15: return val
+        except Exception: pass
         val = os.environ.get(k, "").strip().strip('"').strip("'")
-        if len(val) >= 15:
-            return val
+        if len(val) >= 15: return val
     return ""
 
-def get_token():
-    return _read_secret(("FOOTBALL_DATA_API_TOKEN", "FOOTBALL_DATA_TOKEN", "API_TOKEN"))
-
-def get_odds_token():
-    return _read_secret(("ODDS_API_KEY", "THE_ODDS_API_KEY", "ODDS_TOKEN"))
+def get_token(): return _read_secret(("FOOTBALL_DATA_API_TOKEN", "FOOTBALL_DATA_TOKEN", "API_TOKEN"))
+def get_odds_token(): return _read_secret(("ODDS_API_KEY", "THE_ODDS_API_KEY", "ODDS_TOKEN"))
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def get_matches(token, code, season):
@@ -74,13 +35,11 @@ def get_h2h(token, match_id):
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_live_odds_events(odds_key, code):
     sport = ODDS_SPORTS.get(code)
-    if not odds_key or not sport:
-        return []
+    if not odds_key or not sport: return []
     host = ".".join(["api", "the-odds-api", "com"])
     r = requests.get(f"https://{host}/v4/sports/{sport}/odds", params={"apiKey": odds_key, "regions": "eu,uk,au", "markets": "h2h,spreads,totals", "oddsFormat": "decimal"}, timeout=15)
     r.raise_for_status()
     return r.json()
-
 @st.cache_data(ttl=1800, show_spinner=False)
 def fetch_asianbookie_html():
     hdrs = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36"}
@@ -88,10 +47,8 @@ def fetch_asianbookie_html():
         try:
             host = ".".join(["www", "asianbookie", "com"])
             r = requests.get(f"https://{host}/{path}", headers=hdrs, timeout=12)
-            if r.status_code == 200 and len(r.text) > 1500 and "vs" in r.text.lower():
-                return r.text
-        except Exception:
-            pass
+            if r.status_code == 200 and len(r.text) > 1500 and "vs" in r.text.lower(): return r.text
+        except Exception: pass
     return ""
 
 def _norm_team(name):
@@ -99,43 +56,32 @@ def _norm_team(name):
     return re.sub(r"[^a-z0-9]", "", s)
 
 def parse_asianbookie_tips(raw_text):
-    if not raw_text:
-        return []
+    if not raw_text: return []
     txt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " | ", raw_text))
     tips = []
     for m in re.finditer(r"([A-Za-z0-9 .'\-]{3,32})\s+(?:vs\.?|v)\s+([A-Za-z0-9 .'\-]{3,32})(.{0,140})", txt, re.I):
         ht, at, tail = m.group(1).strip(" |:-"), m.group(2).strip(" |:-"), m.group(3)
         pick_side = ""
-        if re.search(r"\b(over|ov)\b", tail, re.I):
-            pick_side = "Over"
-        elif re.search(r"\b(under|un)\b", tail, re.I):
-            pick_side = "Under"
-        elif re.search(r"\b(draw|x)\b", tail, re.I):
-            pick_side = "Draw"
+        if re.search(r"\b(over|ov)\b", tail, re.I): pick_side = "Over"
+        elif re.search(r"\b(under|un)\b", tail, re.I): pick_side = "Under"
+        elif re.search(r"\b(draw|x)\b", tail, re.I): pick_side = "Draw"
         else:
             nh, na = _norm_team(ht), _norm_team(at)
             for tok in re.findall(r"[A-Za-z0-9 .'\-]{3,30}", tail):
                 nt = _norm_team(tok)
                 if len(nt) >= 3:
-                    if difflib.SequenceMatcher(None, nt, nh).ratio() >= 0.65:
-                        pick_side = ht
-                        break
-                    if difflib.SequenceMatcher(None, nt, na).ratio() >= 0.65:
-                        pick_side = at
-                        break
-        if pick_side:
-            tips.append({"home": ht, "away": at, "pick": pick_side, "raw": tail.strip()[:45]})
+                    if difflib.SequenceMatcher(None, nt, nh).ratio() >= 0.65: pick_side = ht; break
+                    if difflib.SequenceMatcher(None, nt, na).ratio() >= 0.65: pick_side = at; break
+        if pick_side: tips.append({"home": ht, "away": at, "pick": pick_side, "raw": tail.strip()[:45]})
     return tips
 
 def match_ab_tip(tips, ht, at):
-    if not tips:
-        return None
+    if not tips: return None
     nh, na = _norm_team(ht), _norm_team(at)
     best, bsc = None, 0.0
     for t in tips:
         sc = (difflib.SequenceMatcher(None, nh, _norm_team(t["home"])).ratio() + difflib.SequenceMatcher(None, na, _norm_team(t["away"])).ratio()) / 2.0
-        if sc > bsc:
-            bsc, best = sc, t
+        if sc > bsc: bsc, best = sc, t
     return best if bsc >= 0.55 else None
 
 def _parse_bk_markets(bk, eh_raw, ea_raw):
@@ -146,70 +92,52 @@ def _parse_bk_markets(bk, eh_raw, ea_raw):
             oh = next((o["price"] for o in outcomes if o["name"] == eh_raw), None)
             oa = next((o["price"] for o in outcomes if o["name"] == ea_raw), None)
             od = next((o["price"] for o in outcomes if o["name"].lower() == "draw"), None)
-            if oh and od and oa:
-                item["h2h"] = (float(oh), float(od), float(oa))
+            if oh and od and oa: item["h2h"] = (float(oh), float(od), float(oa))
         elif k == "spreads" and len(outcomes) >= 2:
             ho = next((o for o in outcomes if o["name"] == eh_raw), None)
             ao = next((o for o in outcomes if o["name"] == ea_raw), None)
-            if ho and ao and "point" in ho:
-                item["spread"] = (float(ho["point"]), float(ho["price"]), float(ao["price"]))
+            if ho and ao and "point" in ho: item["spread"] = (float(ho["point"]), float(ho["price"]), float(ao["price"]))
         elif k == "totals" and len(outcomes) >= 2:
             ov = next((o for o in outcomes if o["name"].lower() == "over"), None)
             un = next((o for o in outcomes if o["name"].lower() == "under"), None)
-            if ov and un and "point" in ov:
-                item["total"] = (float(ov["point"]), float(ov["price"]), float(un["price"]))
+            if ov and un and "point" in ov: item["total"] = (float(ov["point"]), float(ov["price"]), float(un["price"]))
     return item
 
 def match_bookie_odds(events, ht, at):
-    if not events:
-        return {}
+    if not events: return {}
     nh, na = _norm_team(ht), _norm_team(at)
     best_ev, best_score = None, 0.0
     for ev in events:
         eh, ea = _norm_team(ev.get("home_team", "")), _norm_team(ev.get("away_team", ""))
         sc = (difflib.SequenceMatcher(None, nh, eh).ratio() + difflib.SequenceMatcher(None, na, ea).ratio()) / 2.0
-        if sc > best_score:
-            best_score, best_ev = sc, ev
-    if not best_ev or best_score < 0.52:
-        return {}
+        if sc > best_score: best_score, best_ev = sc, ev
+    if not best_ev or best_score < 0.52: return {}
     bks = best_ev.get("bookmakers", [])
-    if not bks:
-        return {}
+    if not bks: return {}
     eh_raw, ea_raw = best_ev.get("home_team", ""), best_ev.get("away_team", "")
     parsed = [_parse_bk_markets(b, eh_raw, ea_raw) for b in bks]
     parsed.sort(key=lambda x: ASIAN_PRIORITY.index(x["key"]) if x["key"] in ASIAN_PRIORITY else 99)
     primary = dict(parsed[0])
     primary["all_bookies"] = parsed
     return primary
-
 def ah_to_mm(fav_line, fav_odds, dog_odds):
     g = int(abs(fav_line) + 1e-6)
     frac = round(abs(fav_line) - g, 2)
     edge_pct = int(round(((1.0 / fav_odds) - (1.0 / dog_odds)) * 100))
-    if frac == 0.0:
-        adj = max(-90, min(90, edge_pct))
-    elif frac == 0.25:
-        adj = max(-90, min(-10, -35 + edge_pct))
-    elif frac == 0.50:
-        adj = max(-90, min(-10, -65 + edge_pct))
-    else:
-        g += 1
-        adj = max(10, min(90, 45 + edge_pct))
+    if frac == 0.0: adj = max(-90, min(90, edge_pct))
+    elif frac == 0.25: adj = max(-90, min(-10, -35 + edge_pct))
+    elif frac == 0.50: adj = max(-90, min(-10, -65 + edge_pct))
+    else: g += 1; adj = max(10, min(90, 45 + edge_pct))
     return format_mm(g, adj / 100.0)
 
 def total_to_mm(pt, over_odds, under_odds):
     g = int(pt + 1e-6)
     frac = round(pt - g, 2)
     edge_pct = int(round(((1.0 / over_odds) - (1.0 / under_odds)) * 100))
-    if frac == 0.0:
-        adj = max(-90, min(90, edge_pct))
-    elif frac == 0.25:
-        adj = max(10, min(90, 45 + edge_pct))
-    elif frac == 0.50:
-        adj = max(10, min(90, 75 + edge_pct))
-    else:
-        g += 1
-        adj = max(-90, min(-10, -45 + edge_pct))
+    if frac == 0.0: adj = max(-90, min(90, edge_pct))
+    elif frac == 0.25: adj = max(10, min(90, 45 + edge_pct))
+    elif frac == 0.50: adj = max(10, min(90, 75 + edge_pct))
+    else: g += 1; adj = max(-90, min(-10, -45 + edge_pct))
     return format_mm(g, adj / 100.0)
 
 def clean_list(raw):
@@ -217,19 +145,7 @@ def clean_list(raw):
     for m in raw:
         ft = m.get("score", {}).get("fullTime", {})
         ht, at = m.get("homeTeam", {}).get("name"), m.get("awayTeam", {}).get("name")
-        if ht and at:
-            res.append({
-                "id": m.get("id"),
-                "utc": str(m.get("utcDate", "")),
-                "date": str(m.get("utcDate", ""))[:10],
-                "status": m.get("status", ""),
-                "md": m.get("matchday", "-"),
-                "comp": m.get("competition", {}).get("name", ""),
-                "home": ht,
-                "away": at,
-                "hg": int(ft["home"]) if ft.get("home") is not None else None,
-                "ag": int(ft["away"]) if ft.get("away") is not None else None,
-            })
+        if ht and at: res.append({"id": m.get("id"), "utc": str(m.get("utcDate", "")), "date": str(m.get("utcDate", ""))[:10], "status": m.get("status", ""), "md": m.get("matchday", "-"), "comp": m.get("competition", {}).get("name", ""), "home": ht, "away": at, "hg": int(ft["home"]) if ft.get("home") is not None else None, "ag": int(ft["away"]) if ft.get("away") is not None else None})
     res.sort(key=lambda x: x["utc"])
     return res
 
@@ -239,8 +155,117 @@ def load_auto(token, code, season):
     if not done and season > 2020:
         alt_m = clean_list(get_matches(token, code, season - 1))
         alt_done = [m for m in alt_m if m["status"] == "FINISHED" and m["hg"] is not None]
-        if alt_done:
-            return alt_m, alt_done, season - 1
+        if alt_done: return alt_m, alt_done, season - 1
     return all_m, done, season
 
 def parse_mm(text):
+    s = text.strip().replace(" ", "")
+    if s in ("=", "0", "0="): return (0, 0.0)
+    m = re.fullmatch(r"(\d+)([+-])(\d{1,3})", s)
+    return (int(m.group(1)), (1 if m.group(2) == "+" else -1) * (int(m.group(3)) / 100.0)) if m and int(m.group(3)) <= 100 else None
+
+def format_mm(g, adj):
+    pct = int(round(abs(adj) * 100))
+    return ("0=" if g == 0 else f"{g}=") if pct == 0 else f"{g}{'+' if adj > 0 else '-'}{pct}"
+
+def mm_stats(mat, g, adj, body=True, fh=True):
+    w = sum(p for h, a, p in mat if (((h - a) if fh else (a - h)) if body else (h + a)) > g)
+    ex = sum(p for h, a, p in mat if (((h - a) if fh else (a - h)) if body else (h + a)) == g)
+    l = max(0.0, 1.0 - w - ex)
+    ev = w + ex * adj - l
+    var = w * ((1.0 - ev) ** 2) + ex * ((adj - ev) ** 2) + l * ((-1.0 - ev) ** 2)
+    q_kelly = max(0.0, min(0.10, 0.25 * (ev / var))) if var > 1e-6 and ev > 0 else 0.0
+    return {"ev": ev, "win_full": w, "win_half": ex if adj > 0 else 0.0, "push": ex if adj == 0 else 0.0, "lose_half": ex if adj < 0 else 0.0, "lose_full": l, "kelly": q_kelly}
+
+def fair_mm_line(mat, body=True, fh=True):
+    best_str, best_abs = "0=", 999.0
+    for g, adj in [(0, 0.0)] + [(0, -k / 100.0) for k in range(10, 100, 10)] + [(g, k / 100.0) for g in range(1, 6) for k in range(90, -100, -10)]:
+        ev = abs(mm_stats(mat, g, adj, body, fh)["ev"])
+        if ev < best_abs: best_abs, best_str = ev, format_mm(g, adj)
+    return best_str
+
+def ai_verdict(mat, fav, dog, fh, fair_b, bk_b, fair_t, bk_t):
+    cbp, ctp = parse_mm(bk_b), parse_mm(bk_t)
+    b_pick, b_ev, b_msg = "N/A", 0.0, "ကြေးပုံစံ မှားယွင်းနေပါသည်"
+    if cbp:
+        ev_fav = mm_stats(mat, cbp[0], cbp[1], True, fh)["ev"]
+        if ev_fav >= 0.06: b_pick, b_ev, b_msg = f"{fav} (အပေါ်)", ev_fav, f"STRONG VALUE: {fav} (အပေါ်) ကို ရွေးသင့်သည် — Fair ({fair_b}) ထက် Asian Bookie ({bk_b}) သက်သာသည် (EV {ev_fav*100:+.1f}%)"
+        elif ev_fav >= 0.02: b_pick, b_ev, b_msg = f"{fav} (အပေါ်)", ev_fav, f"SLIGHT EDGE: {fav} (အပေါ်) အနည်းငယ် အားသာသည် — Fair ({fair_b}) vs Bookie ({bk_b}) (EV {ev_fav*100:+.1f}%)"
+        elif ev_fav <= -0.06: b_pick, b_ev, b_msg = f"{dog} (အောက်)", -ev_fav, f"STRONG VALUE: {dog} (အောက်) ကို ရွေးသင့်သည် — Asian Bookie က {fav} ကို ကြေးပြင်း ({bk_b} vs Fair {fair_b}) ဖွင့်ထားသည် (EV {-ev_fav*100:+.1f}%)"
+        elif ev_fav <= -0.02: b_pick, b_ev, b_msg = f"{dog} (အောက်)", -ev_fav, f"SLIGHT EDGE: {dog} (အောက်) အနည်းငယ် အားသာသည် — Bookie ({bk_b}) က Fair ({fair_b}) ထက် မာနေသည် (EV {-ev_fav*100:+.1f}%)"
+        else: b_pick, b_ev, b_msg = "SKIP (မျှခြေ)", abs(ev_fav), f"NO EDGE / SKIP: ဘော်ဒီကြေး မျှခြေနီးပါး ဖြစ်နေသည် (Fair {fair_b} vs Bookie {bk_b} | EV {ev_fav*100:+.1f}%)"
+    t_pick, t_ev, t_msg = "N/A", 0.0, "ဂိုးပေါင်းကြေး မှားယွင်းနေပါသည်"
+    if ctp:
+        ev_ov = mm_stats(mat, ctp[0], ctp[1], False, True)["ev"]
+        if ev_ov >= 0.04: t_pick, t_ev, t_msg = "Over (ဂိုးပေါ်)", ev_ov, f"VALUE OVER: ဂိုးပေါ် (Over {bk_t}) ကို ရွေးသင့်သည် — Fair ({fair_t}) ထက် သက်သာနေသည် (EV {ev_ov*100:+.1f}%)"
+        elif ev_ov <= -0.04: t_pick, t_ev, t_msg = "Under (ဂိုးအောက်)", -ev_ov, f"VALUE UNDER: ဂိုးအောက် (Under {bk_t}) ကို ရွေးသင့်သည် — Bookie ({bk_t}) က Fair ({fair_t}) ထက် မြင့်နေသည် (EV {-ev_ov*100:+.1f}%)"
+        else: t_pick, t_ev, t_msg = "SKIP (မျှခြေ)", abs(ev_ov), f"NO EDGE: ဂိုးပေါင်း မျှခြေဖြစ်နေသည် (Fair {fair_t} vs Bookie {bk_t} | EV {ev_ov*100:+.1f}%)"
+    return {"b_pick": b_pick, "b_ev": b_ev, "b_msg": b_msg, "t_pick": t_pick, "t_ev": t_ev, "t_msg": t_msg}
+
+def eval_ah(mat, line, odds, is_home=True):
+    net = 0.0
+    for h, a, p in mat:
+        diff = ((h - a) if is_home else (a - h)) + line
+        if diff >= 0.5: net += p * (odds - 1.0)
+        elif abs(diff - 0.25) < 1e-6: net += p * 0.5 * (odds - 1.0)
+        elif abs(diff + 0.25) < 1e-6: net -= p * 0.5
+        elif diff <= -0.5: net -= p
+    return {"ev": net}
+
+def get_h2h_list(token, code, used_yr, prev_yr, all_m, done, ht, at):
+    hmap = {m["id"] or f"{m['date']}_{m['home']}": m for m in done if {m["home"], m["away"]} == {ht, at}}
+    pid = next((m["id"] for m in all_m if {m["home"], m["away"]} == {ht, at} and m["id"]), None)
+    if pid:
+        try: hmap.update({m["id"] or f"{m['date']}_{m['home']}": m for m in clean_list(get_h2h(token, pid)) if m["status"] == "FINISHED" and m["hg"] is not None})
+        except Exception: pass
+    for y in range(used_yr - 1, used_yr - int(prev_yr) - 1, -1):
+        try: hmap.update({m["id"] or f"{m['date']}_{m['home']}": m for m in clean_list(get_matches(token, code, y)) if m["status"] == "FINISHED" and m["hg"] is not None and {m["home"], m["away"]} == {ht, at}})
+        except Exception: pass
+    return sorted(hmap.values(), key=lambda x: x["date"])
+
+def compute_model(done, ht, at, form_n=5, h2h=None, wf=0.30, wh=0.15, home_boost=1.03, rho=-0.05):
+    avg_h, avg_a = max(sum(m["hg"] for m in done) / len(done), 0.2), max(sum(m["ag"] for m in done) / len(done), 0.2)
+    def st_team(t):
+        hg, hga = [m["hg"] for m in done if m["home"] == t], [m["ag"] for m in done if m["home"] == t]
+        ag, aga = [m["ag"] for m in done if m["away"] == t], [m["hg"] for m in done if m["away"] == t]
+        rec = [m for m in done if m["home"] == t or m["away"] == t][-form_n:]
+        gf = sum(m["hg"] if m["home"] == t else m["ag"] for m in rec) / max(len(rec), 1)
+        ga = sum(m["ag"] if m["home"] == t else m["hg"] for m in rec) / max(len(rec), 1)
+        return (sum(hg)/len(hg)/avg_h if hg else 1.0), (sum(hga)/len(hga)/avg_a if hga else 1.0), (sum(ag)/len(ag)/avg_a if ag else 1.0), (sum(aga)/len(aga)/avg_h if aga else 1.0), gf, ga, rec
+    h_ha, h_hd, _, _, h_gf, h_ga, h_rec = st_team(ht)
+    _, _, a_aa, a_ad, a_gf, a_ga, a_rec = st_team(at)
+    bh, ba, fh, fa = h_ha * a_ad * avg_h * home_boost, a_aa * h_hd * avg_a, (h_gf + a_ga) / 2.0, (a_gf + h_ga) / 2.0
+    if h2h:
+        wb = max(0.0, 1.0 - wf - wh)
+        hh, ha = sum(m["hg"] if m["home"] == ht else m["ag"] for m in h2h) / len(h2h), sum(m["ag"] if m["home"] == ht else m["hg"] for m in h2h) / len(h2h)
+        lh, la = max(0.2, wb * bh + wf * fh + wh * hh), max(0.2, wb * ba + wf * fa + wh * ha)
+    else:
+        wb = max(0.0, 1.0 - wf)
+        lh, la = max(0.2, wb * bh + wf * fh), max(0.2, wb * ba + wf * fa)
+    mat, hw, dr, aw, o25, btts, bsc, bp = [], 0.0, 0.0, 0.0, 0.0, 0.0, (0, 0), -1.0
+    for h in range(9):
+        ph = math.exp(-lh) * (lh ** h) / math.factorial(h)
+        for a in range(9):
+            p = ph * math.exp(-la) * (la ** a) / math.factorial(a)
+            if (h, a) == (0, 0): p *= max(0.1, 1.0 - lh * la * rho)
+            elif (h, a) == (1, 0): p *= max(0.1, 1.0 + la * rho)
+            elif (h, a) == (0, 1): p *= max(0.1, 1.0 + lh * rho)
+            elif (h, a) == (1, 1): p *= max(0.1, 1.0 - rho)
+            mat.append((h, a, p))
+            if p > bp: bsc, bp = (h, a), p
+            if h > a: hw += p
+            elif h == a: dr += p
+            else: aw += p
+            if h + a > 2: o25 += p
+            if h > 0 and a > 0: btts += p
+    tp = hw + dr + aw
+    return {"hw": hw/tp, "dr": dr/tp, "aw": aw/tp, "o25": o25/tp, "btts": btts/tp, "bsc": bsc, "bp": bp/tp, "lh": lh, "la": la, "mat": [(h, a, p/tp) for h, a, p in mat], "h_gf": h_gf, "h_ga": h_ga, "a_gf": a_gf, "a_ga": a_ga, "h_rec": h_rec, "a_rec": a_rec}
+
+def diagnose_miss(rd, pred_code, pred_p, hg, ag):
+    act_code = "1" if hg > ag else ("X" if hg == ag else "2")
+    if pred_code == act_code: return "မှန်ကန်သည် (Correct)"
+    exp_tot, act_tot = rd["lh"] + rd["la"], hg + ag
+    if pred_p >= 0.60: return "Upset / Overconfidence (60%+ နိုင်ခြေပေးသော်လည်း ရှုံး/သရေကျ)"
+    if act_code == "X" and abs(rd["hw"] - rd["aw"]) < 0.18: return "Draw Trap (ခြေစွမ်းနီးစပ်ပြီး သရေကျသွားခြင်း)"
+    if act_tot == 0 and exp_tot >= 2.4: return "Finishing Variance (xG မြင့်သော်လည်း ဂိုးမသွင်းနိုင်ခြင်း)"
+    if abs(act_tot - exp_tot) >= 2.5: return "High Score Swing (မျှော်မှန်းဂိုးထက် ဂိုးအရေအတွက် အလွန်ကွာဟခြင်း)"
