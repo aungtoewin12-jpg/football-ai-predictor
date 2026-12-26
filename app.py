@@ -1,8 +1,8 @@
 import datetime, time, streamlit as st
 from engine import LEAGUES, ah_to_mm, ai_verdict, compute_model, diagnose_miss, eval_ah, fair_mm_line, get_h2h_list, get_live_odds_events, get_odds_token, get_token, load_auto, match_bookie_odds, mm_stats, parse_mm, total_to_mm
 
-st.set_page_config(page_title="Football Pro Dashboard (AI Value Advisor)", layout="wide")
-st.title("Football Pro Analysis & AI Betting Value Advisor")
+st.set_page_config(page_title="Football Pro Dashboard (Asian Bookie & AI)", layout="wide")
+st.title("Football Pro Analysis & Asian Bookie Value Advisor")
 st.session_state.setdefault("sb_hb", 1.03)
 st.session_state.setdefault("sb_dc", -0.05)
 
@@ -12,7 +12,7 @@ def apply_preset(hb, dc):
 with st.sidebar:
     st.header("Settings & API Keys")
     token = st.text_input("Football-Data API Token", value=get_token(), type="password", key="sb_tok").strip()
-    odds_key = st.text_input("The Odds API Key (Live Bookie)", value=get_odds_token(), type="password", key="sb_ok").strip()
+    odds_key = st.text_input("The Odds API Key (Asian/EU)", value=get_odds_token(), type="password", key="sb_ok").strip()
     season = st.number_input("Season", 2020, 2030, 2026, 1, key="sb_yr")
     form_n = st.slider("Current Form Games", 3, 10, 5, key="sb_fn")
     prev_yr = st.slider("H2H Past Seasons", 0, 3, 2, key="sb_py")
@@ -31,10 +31,10 @@ if not token:
     st.info("ဘယ်ဘက် Sidebar (>> ခလုတ်) ကိုဖွင့်ပြီး Football-Data API Token ထည့်ပါ။")
     st.stop()
 
-t_single, t_daily = st.tabs(["Single Match & AI Value Advisor", "Daily Top Picks & Accuracy Report"])
+t_single, t_daily = st.tabs(["Single Match & Asian Bookies", "Daily Top Picks & Accuracy Report"])
 
 with t_daily:
-    st.subheader("Daily Top Picks & AI Value Suggestion (12 Leagues)")
+    st.subheader("Daily Top Picks & Asian Bookie Comparison (12 Leagues)")
     sel_lgs = st.multiselect("စကင်ဖတ်မည့် League များ ရွေးချယ်ပါ", list(LEAGUES.keys()), default=list(LEAGUES.keys())[:6], key="d_lgs")
     dc1, dc2 = st.columns(2)
     tdate = dc1.date_input("ရက်စွဲ (Date)", value=datetime.date.today(), key="d_dt")
@@ -62,13 +62,13 @@ with t_daily:
                             if bk.get("spread"):
                                 pt, hp, ap = bk["spread"]
                                 bk_b = ah_to_mm(pt, hp, ap) if fh_d else ah_to_mm(-pt, ap, hp)
-                                bk_str = f"{fav_d} {bk_b}"
+                                bk_str = f"{fav_d} {bk_b} ({bk['bookmaker']})"
                                 v = ai_verdict(rd["mat"], fav_d, dog_d, fh_d, fb, bk_b, ft, ft)
                                 ai_sug = f"{v['b_pick']} ({v['b_ev']*100:+.1f}%)"
                             acode = ("1" if m["hg"] > m["ag"] else ("X" if m["hg"] == m["ag"] else "2")) if is_fin else ""
                             ok1 = (pcode == acode) if is_fin else None
                             okou = ((rd["o25"] >= 0.5) == ((m["hg"] + m["ag"]) > 2)) if is_fin else None
-                            picks.append({"League": lc, "Time": m["utc"][11:16], "Match": f"{m['home']} vs {m['away']}", "Model Fair": f"{fav_d} {fb}", "Bookie Line": bk_str, "AI Suggestion": ai_sug, "Win %": round(tprob*100, 1), "Actual": f"{m['hg']}-{m['ag']} ({acode})" if is_fin else m["status"], "Check": ("PASS" if ok1 else "MISS") if is_fin else "WAIT", "Report": diagnose_miss(rd, pcode, tprob, m["hg"], m["ag"]) if is_fin else "Upcoming", "_fin": is_fin, "_ok1": ok1, "_okou": okou})
+                            picks.append({"League": lc, "Time": m["utc"][11:16], "Match": f"{m['home']} vs {m['away']}", "Model Fair": f"{fav_d} {fb}", "Asian Bookie": bk_str, "AI Suggestion": ai_sug, "Win %": round(tprob*100, 1), "Actual": f"{m['hg']}-{m['ag']} ({acode})" if is_fin else m["status"], "Check": ("PASS" if ok1 else "MISS") if is_fin else "WAIT", "Report": diagnose_miss(rd, pcode, tprob, m["hg"], m["ag"]) if is_fin else "Upcoming", "_fin": is_fin, "_ok1": ok1, "_okou": okou})
             except Exception as e:
                 st.caption(f"{lc}: {e}")
             prog.progress((i + 1) / len(sel_lgs)); time.sleep(0.25)
@@ -82,8 +82,7 @@ with t_daily:
             st.table([{k: v for k, v in p.items() if not k.startswith("_")} for p in picks])
         else:
             st.warning(f"{tdate} တွင် ပွဲစဉ် မတွေ့ပါ" + (f" (အနီးဆုံးရက်စွဲ: {min(ndates)})" if ndates else ""))
-
-with t_single:
+            with t_single:
     lname = st.selectbox("Select League (12 Leagues)", list(LEAGUES.keys()), key="s_lg")
     code = LEAGUES[lname]
     all_m, done, used_yr = load_auto(token, code, int(season))
@@ -112,16 +111,19 @@ with t_single:
             g1, g2, g3, g4 = st.columns(4)
             g1.metric("Over 2.5", f"{res['o25']*100:.1f}%"); g2.metric("Under 2.5", f"{(1-res['o25'])*100:.1f}%"); g3.metric("BTTS Yes", f"{res['btts']*100:.1f}%"); g4.metric("BTTS No", f"{(1-res['btts'])*100:.1f}%")
             st.caption(f"xG: {ht} {res['lh']:.2f} - {res['la']:.2f} {at}")
-            st.subheader("3. Model Fair Line vs Bookie Odds & AI Suggestion")
+
+            st.subheader("3. Model Fair Line vs Asian Bookies & AI Suggestion")
             bk = {}
             if odds_key:
                 try: bk = match_bookie_odds(get_live_odds_events(odds_key, code), ht, at)
                 except Exception as e: st.caption(f"The Odds API: {e}")
+
             mk = f"{code}_{ht}_{at}_{form_n}_{wf_pct}_{wh_pct}_{h_boost}_{dc_rho}_{bool(bk)}"
             def_fav = 1 if (bk.get("spread") and bk["spread"][0] > 0) else (0 if res["hw"] >= res["aw"] else 1)
             fav = st.radio("Favorite (အပေါ်သင်း)", [ht, at], index=def_fav, horizontal=True, key=f"fv_{mk}")
             dog, fh = (at if fav == ht else ht), (fav == ht)
             fb, ft = fair_mm_line(res["mat"], True, fh), fair_mm_line(res["mat"], False, True)
+
             bk_body, bk_tot = fb, ft
             if bk.get("spread"):
                 pt, hp, ap = bk["spread"]
@@ -129,19 +131,42 @@ with t_single:
             if bk.get("total"):
                 tpt, ovp, unp = bk["total"]
                 bk_tot = total_to_mm(tpt, ovp, unp)
+
             c_cmp1, c_cmp2 = st.columns(2)
             c_cmp1.info(f"မော်ဒယ် Fair Line: ဘော်ဒီ **{fav} {fb}** | ဂိုးပေါင်း **{ft}**")
-            if bk: c_cmp2.success(f"Bookie Live ({bk['bookmaker']}): ဘော်ဒီ **{fav} {bk_body}** | ဂိုးပေါင်း **{bk_tot}**")
-            else: c_cmp2.warning("Bookie Live Odds: Sidebar တွင် ODDS_API_KEY ထည့်ပါ သို့မဟုတ် အောက်တွင် ကိုယ်တိုင်ရိုက်ထည့်ပါ")
+            if bk: c_cmp2.success(f"Asian Primary ({bk['bookmaker']}): ဘော်ဒီ **{fav} {bk_body}** | ဂိုးပေါင်း **{bk_tot}**")
+            else: c_cmp2.warning("Asian Bookie Odds: Sidebar တွင် ODDS_API_KEY ထည့်ပါ သို့မဟုတ် အောက်တွင် ကိုယ်တိုင်ရိုက်ထည့်ပါ")
+
             mc1, mc2, mc3, mc4 = st.columns(4)
             ob, cb = mc1.text_input("ဘော်ဒီ Fair Line", fb, key=f"ob_{mk}_{fh}"), mc2.text_input("ဘော်ဒီ Bookie ကြေး", bk_body, key=f"cb_{mk}_{fh}")
             ot, ct = mc3.text_input("ဂိုးပေါင်း Fair Line", ft, key=f"ot_{mk}"), mc4.text_input("ဂိုးပေါင်း Bookie ကြေး", bk_tot, key=f"ct_{mk}")
+
             verd = ai_verdict(res["mat"], fav, dog, fh, ob, cb, ot, ct)
             st.markdown("#### AI ရွေးချယ်မှု အကြံပြုချက် (AI Smart Suggestion)")
             if "STRONG" in verd["b_msg"] or "SLIGHT" in verd["b_msg"]: st.success(f"**ဘော်ဒီ အကြံပြုချက်:** {verd['b_msg']}")
             else: st.info(f"**ဘော်ဒီ အကြံပြုချက်:** {verd['b_msg']}")
             if "VALUE" in verd["t_msg"]: st.success(f"**ဂိုးပေါင်း အကြံပြုချက်:** {verd['t_msg']}")
             else: st.info(f"**ဂိုးပေါင်း အကြံပြုချက်:** {verd['t_msg']}")
+
+            if bk.get("all_bookies"):
+                st.markdown("**Asian & International Bookmakers နှိုင်းယှဉ်ဇယား (Multi-Bookie Comparison)**")
+                bk_rows = []
+                for b_item in bk["all_bookies"]:
+                    sp_str, mm_str, ev_str, pick_str = "-", "-", "-", "-"
+                    if b_item.get("spread"):
+                        pt, hp, ap = b_item["spread"]
+                        f_line = pt if fh else -pt
+                        mm_b = ah_to_mm(pt, hp, ap) if fh else ah_to_mm(-pt, ap, hp)
+                        sp_str = f"{fav} {f_line:+g} (@{hp if fh else ap:.2f})"
+                        mm_str = f"{fav} {mm_b}"
+                        v_b = ai_verdict(res["mat"], fav, dog, fh, fb, mm_b, ft, ft)
+                        ev_str = f"{v_b['b_ev']*100:+.1f}%"
+                        pick_str = v_b["b_pick"]
+                    tot_str = f"O/U {b_item['total'][0]:g} (@{b_item['total'][1]:.2f}/{b_item['total'][2]:.2f})" if b_item.get("total") else "-"
+                    h2h_str = f"{b_item['h2h'][0]:.2f} / {b_item['h2h'][1]:.2f} / {b_item['h2h'][2]:.2f}" if b_item.get("h2h") else "-"
+                    bk_rows.append({"Bookmaker": b_item["bookmaker"], "1X2 Odds": h2h_str, "Asian Handicap": sp_str, "Myanmar Line": mm_str, "Total": tot_str, "AI Pick (EV)": f"{pick_str} ({ev_str})"})
+                st.table(bk_rows)
+
             drows, obp, cbp, otp, ctp = [], parse_mm(ob), parse_mm(cb), parse_mm(ot), parse_mm(ct)
             if obp and cbp:
                 sc = mm_stats(res["mat"], cbp[0], cbp[1], True, fh)
@@ -150,6 +175,7 @@ with t_single:
                 sc = mm_stats(res["mat"], ctp[0], ctp[1], False, True)
                 drows.append({"Market": "ဂိုးပေါင်း", "Fair vs Bookie": f"{ot} vs {ct}", "ပြည့်/ဝက်နိုင်": f"{sc['win_full']*100:.1f}%/{sc['win_half']*100:.1f}%", "ပြား/ဝက်ရှုံး/ပြည့်ရှုံး": f"{sc['push']*100:.1f}%/{sc['lose_half']*100:.1f}%/{sc['lose_full']*100:.1f}%", "AI Pick": verd["t_pick"], "Value EV": f"{verd['t_ev']*100:+.1f}%", "Stake %": f"{sc['kelly']*100:.1f}%"})
             st.table(drows if drows else [{"Info": "မြန်မာကြေး ပုံစံ (=, 1-50, 1+20, 2+50) ရိုက်ပါ"}])
+
             foh, fod, foa = round(min(50.0, max(1.05, 1.0/max(res["hw"], 0.02))), 2), round(min(50.0, max(1.05, 1.0/max(res["dr"], 0.02))), 2), round(min(50.0, max(1.05, 1.0/max(res["aw"], 0.02))), 2)
             boh, bod, boa = bk["h2h"] if bk.get("h2h") else (foh, fod, foa)
             ah_opts = [-2.0, -1.75, -1.5, -1.25, -1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5]
@@ -169,7 +195,3 @@ with t_single:
             f1, f2 = st.columns(2)
             f1.markdown(f"**{ht}** (GF: `{res['h_gf']:.2f}` | GA: `{res['h_ga']:.2f}`)"); f1.table([{"Date": m["date"], "Match": f"{m['home']} vs {m['away']}", "Score": f"{m['hg']}-{m['ag']}"} for m in reversed(res["h_rec"])])
             f2.markdown(f"**{at}** (GF: `{res['a_gf']:.2f}` | GA: `{res['a_ga']:.2f}`)"); f2.table([{"Date": m["date"], "Match": f"{m['home']} vs {m['away']}", "Score": f"{m['hg']}-{m['ag']}"} for m in reversed(res["a_rec"])])
-            st.subheader(f"5. Head-to-Head History ({len(h2h)} Matches)")
-            hwc, awc = sum(1 for m in h2h if (m["home"]==ht and m["hg"]>m["ag"]) or (m["away"]==ht and m["ag"]>m["hg"])), sum(1 for m in h2h if (m["home"]==at and m["hg"]>m["ag"]) or (m["away"]==at and m["ag"]>m["hg"]))
-            s1, s2, s3 = st.columns(3); s1.metric(f"{ht} Wins", hwc); s2.metric("Draws", len(h2h)-hwc-awc); s3.metric(f"{at} Wins", awc)
-            st.table([{"Date": m["date"], "Comp": m["comp"] or code, "Home": m["home"], "Score": f"{m['hg']}-{m['ag']}", "Away": m["away"]} for m in reversed(h2h)] if h2h else [{"Info": "မှတ်တမ်း မတွေ့သေးပါ"}])
