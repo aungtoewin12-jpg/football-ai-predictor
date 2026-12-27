@@ -197,20 +197,7 @@ def clean_list(raw):
         a_obj = m.get("awayTeam", {}) or {}
         ht, at = h_obj.get("name"), a_obj.get("name")
         if ht and at:
-            res.append({
-                "id": m.get("id"),
-                "utc": str(m.get("utcDate", "")),
-                "date": str(m.get("utcDate", ""))[:10],
-                "status": m.get("status", ""),
-                "md": m.get("matchday", "-"),
-                "comp": m.get("competition", {}).get("name", ""),
-                "hid": h_obj.get("id"),
-                "aid": a_obj.get("id"),
-                "home": ht,
-                "away": at,
-                "hg": int(ft["home"]) if ft.get("home") is not None else None,
-                "ag": int(ft["away"]) if ft.get("away") is not None else None
-            })
+            res.append({"id": m.get("id"), "utc": str(m.get("utcDate", "")), "date": str(m.get("utcDate", ""))[:10], "status": m.get("status", ""), "md": m.get("matchday", "-"), "comp": m.get("competition", {}).get("name", ""), "hid": h_obj.get("id"), "aid": a_obj.get("id"), "home": ht, "away": at, "hg": int(ft["home"]) if ft.get("home") is not None else None, "ag": int(ft["away"]) if ft.get("away") is not None else None})
     res.sort(key=lambda x: x["utc"])
     return res
 
@@ -223,7 +210,7 @@ def load_auto(token, code, season):
         if alt_done:
             return alt_m, alt_done, season - 1
     return all_m, done, season
-
+ 
 def parse_mm(text):
     s = text.strip().replace(" ", "")
     if s in ("=", "0", "0="):
