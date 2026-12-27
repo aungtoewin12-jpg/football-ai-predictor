@@ -185,9 +185,8 @@ with t_single:
                 st.dataframe(hrows, use_container_width=True, hide_index=True)
             else:
                 st.info("ရွေးချယ်ထားသော Filter အတွက် မှတ်တမ်း မရှိပါ။")
-        else:
-            st.info("ထိပ်တိုက်တွေ့ဆုံမှု မှတ်တမ်း မတွေ့သေးပါ။")
-
+            else:
+                st.info(f"ထိပ်တိုက်တွေ့ဆုံမှု မှတ်တမ်း မတွေ့သေးပါ။ (Checked: {ht} vs {at} | Season {used_yr})")
 
         with t_daily:
             st.subheader("🔥 Daily Top 3 / Top 5 High-Confidence Picks & AsianBookie Consensus")
