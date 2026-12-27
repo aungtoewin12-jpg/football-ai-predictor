@@ -317,10 +317,27 @@ def get_team_history(token, team_id):
         return []
     return r.json().get("matches", [])
 
+@st.cache_data(ttl=1800, show_spinner=False)
+def get_team_history(token, team_id):
+    if not team_id:
+        return []
+    try:
+        host = ".".join(["api", "football-data", "org"])
+        r = requests.get(
+            f"https://{host}/v4/teams/{team_id}/matches",
+            headers={"X-Auth-Token": token},
+            params={"status": "FINISHED"},
+            timeout=15
+        )
+        if r.status_code == 200:
+            return r.json().get("matches", [])
+    except Exception:
+        pass
+    return []
+
 def get_h2h_list(token, code, used_yr, prev_yr, all_m, done, ht, at):
     nh, na = _norm_team(ht), _norm_team(at)
 
-    # အိမ်ရှင်နှင့် အဝေးကွင်း အသင်းတို့၏ Team ID များကို ရှာဖွေခြင်း
     hid = next((m.get("hid") for m in all_m if _norm_team(m["home"]) == nh and m.get("hid")), None)
     if not hid:
         hid = next((m.get("aid") for m in all_m if _norm_team(m["away"]) == nh and m.get("aid")), None)
@@ -336,6 +353,16 @@ def get_h2h_list(token, code, used_yr, prev_yr, all_m, done, ht, at):
         return {mh, ma} == {nh, na}
 
     hmap = {m["id"] or f"{m['date']}_{m['home']}": m for m in done if _is_pair(m)}
+
+    for tid in (hid, aid):
+        if tid and len(hmap) < 2:
+            raw_hist = get_team_history(token, tid)
+            for m in clean_list(raw_hist):
+                if m["status"] == "FINISHED" and m["hg"] is not None and _is_pair(m):
+                    hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
+
+    return sorted(hmap.values(), key=lambda x: x["date"], reverse=True)
+
 
     # 1. H2H Endpoint မှ တိုက်ရိုက်စမ်းသပ်ခြင်း
     pid = next((m["id"] for m in all_m if _is_pair(m) and m["id"]), None)
