@@ -317,23 +317,22 @@ def get_team_history(token, team_id):
         return []
     return r.json().get("matches", [])
 
-@st.cache_data(ttl=1800, show_spinner=False)
+@st.cache_data(ttl=1200, show_spinner=False)
 def get_team_history(token, team_id):
     if not team_id:
-        return []
+        return [], "No Team ID"
+    host = ".".join(["api", "football-data", "org"])
     try:
-        host = ".".join(["api", "football-data", "org"])
         r = requests.get(
             f"https://{host}/v4/teams/{team_id}/matches",
             headers={"X-Auth-Token": token},
-            params={"status": "FINISHED"},
             timeout=15
         )
         if r.status_code == 200:
-            return r.json().get("matches", [])
-    except Exception:
-        pass
-    return []
+            return r.json().get("matches", []), "OK"
+        return [], f"HTTP {r.status_code}"
+    except Exception as e:
+        return [], str(e)
 
 def get_h2h_list(token, code, used_yr, prev_yr, all_m, done, ht, at):
     nh, na = _norm_team(ht), _norm_team(at)
@@ -354,12 +353,23 @@ def get_h2h_list(token, code, used_yr, prev_yr, all_m, done, ht, at):
 
     hmap = {m["id"] or f"{m['date']}_{m['home']}": m for m in done if _is_pair(m)}
 
+    # 1. အသင်း၏ ပွဲစဉ်အားလုံး (parameter မပါဘဲ) ဆွဲထုတ်စစ်ဆေးခြင်း
     for tid in (hid, aid):
         if tid and len(hmap) < 2:
-            raw_hist = get_team_history(token, tid)
+            raw_hist, _ = get_team_history(token, tid)
             for m in clean_list(raw_hist):
                 if m["status"] == "FINISHED" and m["hg"] is not None and _is_pair(m):
                     hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
+
+    # 2. ယခင်ရာသီ (Previous Seasons) မှ ထပ်မံရှာဖွေခြင်း
+    if len(hmap) < 2:
+        for y in range(used_yr - 1, used_yr - max(int(prev_yr), 2) - 1, -1):
+            try:
+                for m in clean_list(get_matches(token, code, y)):
+                    if m["status"] == "FINISHED" and m["hg"] is not None and _is_pair(m):
+                        hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
+            except Exception:
+                pass
 
     return sorted(hmap.values(), key=lambda x: x["date"], reverse=True)
 
