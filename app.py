@@ -122,7 +122,7 @@ with t_single:
         st.subheader("1. Current Match Information")
         flabels = ["Manual Team Selection"] + [f"MD {m['md']} | {m['date']} {m['utc'][11:16]} UTC — {m['home']} vs {m['away']}" for m in up[:40]]
         pfix = st.selectbox("Upcoming / Live Fixtures", flabels, key="s_fx")
-
+        
         if pfix != flabels[0]:
             sm = up[flabels.index(pfix) - 1]
             ht, at = sm["home"], sm["away"]
@@ -130,7 +130,7 @@ with t_single:
         else:
             c1, c2 = st.columns(2)
             ht, at = c1.selectbox("Home Team", teams, 0, key="s_ht"), c2.selectbox("Away Team", teams, 1 if len(teams) > 1 else 0, key="s_at")
-                if ht != at:
+        if ht != at:
             h2h = get_h2h_list(token, code, used_yr, prev_yr, all_m, done, ht, at)
             st.subheader("1.5 Head-to-Head (H2H) History")
             if h2h:
@@ -138,6 +138,7 @@ with t_single:
                     cl = str(c_name).lower()
                     if any(w in cl for w in ("friend", "club friendly", "international friendly")):
                         return "Friendly"
+
                     if any(w in cl for w in ("cup", "fa ", "efl", "carabao", "copa", "coppa", "pokal", "coupe", "champions", "europa", "conference", "shield", "super")):
                         return "Cup / Intl"
                     return "League"
