@@ -310,33 +310,45 @@ def get_team_history(token, team_id):
 def get_h2h_list(token, code, used_yr, prev_yr, all_m, done, ht, at):
     nh, na = _norm_team(ht), _norm_team(at)
 
-    def _is_pair(m):
-        mh, ma = _norm_team(m["home"]), _norm_team(m["away"])
-        return (mh == nh and ma == na) or (mh == na and ma == nh)
-
-    hmap = {m["id"] or f"{m['date']}_{m['home']}": m for m in done if _is_pair(m)}
-
-    # 1. အိမ်ရှင်အသင်း ID ဖြင့် နောက်ဆုံး ပွဲ ၁၀၀ မှ ရှာခြင်း
+    # အိမ်ရှင်နှင့် အဝေးကွင်း အသင်းတို့၏ Team ID များကို ရှာဖွေခြင်း
     hid = next((m.get("hid") for m in all_m if _norm_team(m["home"]) == nh and m.get("hid")), None)
     if not hid:
         hid = next((m.get("aid") for m in all_m if _norm_team(m["away"]) == nh and m.get("aid")), None)
 
-    # 2. အဝေးကွင်းအသင်း ID ကိုပါ အရန်ရှာထားခြင်း
     aid = next((m.get("aid") for m in all_m if _norm_team(m["away"]) == na and m.get("aid")), None)
     if not aid:
         aid = next((m.get("hid") for m in all_m if _norm_team(m["home"]) == na and m.get("hid")), None)
 
+    def _is_pair(m):
+        if hid and aid and m.get("hid") and m.get("aid"):
+            return {m["hid"], m["aid"]} == {hid, aid}
+        mh, ma = _norm_team(m["home"]), _norm_team(m["away"])
+        return {mh, ma} == {nh, na}
+
+    hmap = {m["id"] or f"{m['date']}_{m['home']}": m for m in done if _is_pair(m)}
+
+    # 1. H2H Endpoint မှ တိုက်ရိုက်စမ်းသပ်ခြင်း
+    pid = next((m["id"] for m in all_m if _is_pair(m) and m["id"]), None)
+    if pid:
+        try:
+            for m in clean_list(get_h2h(token, pid)):
+                if m["status"] == "FINISHED" and m["hg"] is not None:
+                    hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
+        except Exception:
+            pass
+
+    # 2. အသင်း၏ နောက်ဆုံး ပွဲ ၁၀၀ သမိုင်းကြောင်းမှ Team ID ဖြင့် တိုက်ရိုက်စစ်ထုတ်ခြင်း
     for tid in (hid, aid):
         if tid and len(hmap) < 2:
             try:
-                hist = get_team_history(token, tid)
-                for m in clean_list(hist):
+                for m in clean_list(get_team_history(token, tid)):
                     if m["status"] == "FINISHED" and m["hg"] is not None and _is_pair(m):
                         hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
             except Exception:
                 pass
 
     return sorted(hmap.values(), key=lambda x: x["date"], reverse=True)
+
 
 def _time_weight(date_str, ref_dt, decay=0.0045):
     try:
