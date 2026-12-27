@@ -202,7 +202,194 @@ def clean_list(raw):
 def load_auto(token, code, season):
     all_m = clean_list(get_matches(token, code, season))
     done = [m for m in all_m if m["status"] == "FINISHED" and m["hg"] is not None]
-
+    if not done and season > 2020:
+        alt_m = clean_list(get_matches(token, code, season - 1))
+        alt_done = [m for m in alt_m if m["status"] == "FINISHED" and m["hg"] is not None]
+        if alt_done:
+            return alt_m, alt_done, season - 1
+    return all_m, done, season
 
 def parse_mm(text):
     s = text.strip().replace(" ", "")
+    if s in ("=", "0", "0="):
+        return (0, 0.0)
+    m = re.fullmatch(r"(\d+)([+-])(\d{1,3})", s)
+    return (int(m.group(1)), (1 if m.group(2) == "+" else -1) * (int(m.group(3)) / 100.0)) if m and int(m.group(3)) <= 100 else None
+
+def format_mm(g, adj):
+    pct = int(round(abs(adj) * 100))
+    return ("0=" if g == 0 else f"{g}=") if pct == 0 else f"{g}{'+' if adj > 0 else '-'}{pct}"
+
+def mm_stats(mat, g, adj, body=True, fh=True):
+    w = sum(p for h, a, p in mat if (((h - a) if fh else (a - h)) if body else (h + a)) > g)
+    ex = sum(p for h, a, p in mat if (((h - a) if fh else (a - h)) if body else (h + a)) == g)
+    l = max(0.0, 1.0 - w - ex)
+    ev = w + ex * adj - l
+    var = w * ((1.0 - ev) ** 2) + ex * ((adj - ev) ** 2) + l * ((-1.0 - ev) ** 2)
+    q_kelly = max(0.0, min(0.10, 0.25 * (ev / var))) if var > 1e-6 and ev > 0 else 0.0
+    return {"ev": ev, "win_full": w, "win_half": ex if adj > 0 else 0.0, "push": ex if adj == 0 else 0.0, "lose_half": ex if adj < 0 else 0.0, "lose_full": l, "kelly": q_kelly}
+
+def fair_mm_line(mat, body=True, fh=True):
+    best_str, best_abs = "0=", 999.0
+    for g, adj in [(0, 0.0)] + [(0, -k / 100.0) for k in range(10, 100, 10)] + [(g, k / 100.0) for g in range(1, 6) for k in range(90, -100, -10)]:
+        ev = abs(mm_stats(mat, g, adj, body, fh)["ev"])
+        if ev < best_abs:
+            best_abs, best_str = ev, format_mm(g, adj)
+    return best_str
+
+def ai_verdict(mat, fav, dog, fh, fair_b, bk_b, fair_t, bk_t):
+    cbp, ctp = parse_mm(bk_b), parse_mm(bk_t)
+    b_pick, b_ev, b_msg = "N/A", 0.0, "ကြေးပုံစံ မှားယွင်းနေပါသည်"
+    if cbp:
+        ev_fav = mm_stats(mat, cbp[0], cbp[1], True, fh)["ev"]
+        if ev_fav >= 0.06:
+            b_pick, b_ev, b_msg = f"{fav} (အပေါ်)", ev_fav, f"STRONG VALUE: {fav} (အပေါ်) ကို ရွေးသင့်သည် — Fair ({fair_b}) ထက် Asian Bookie ({bk_b}) သက်သာသည် (EV {ev_fav*100:+.1f}%)"
+        elif ev_fav >= 0.02:
+            b_pick, b_ev, b_msg = f"{fav} (အပေါ်)", ev_fav, f"SLIGHT EDGE: {fav} (အပေါ်) အနည်းငယ် အားသာသည် — Fair ({fair_b}) vs Bookie ({bk_b}) (EV {ev_fav*100:+.1f}%)"
+        elif ev_fav <= -0.06:
+            b_pick, b_ev, b_msg = f"{dog} (အောက်)", -ev_fav, f"STRONG VALUE: {dog} (အောက်) ကို ရွေးသင့်သည် — Asian Bookie က {fav} ကို ကြေးပြင်း ({bk_b} vs Fair {fair_b}) ဖွင့်ထားသည် (EV {-ev_fav*100:+.1f}%)"
+        elif ev_fav <= -0.02:
+            b_pick, b_ev, b_msg = f"{dog} (အောက်)", -ev_fav, f"SLIGHT EDGE: {dog} (အောက်) အနည်းငယ် အားသာသည် — Bookie ({bk_b}) က Fair ({fair_b}) ထက် မာနေသည် (EV {-ev_fav*100:+.1f}%)"
+        else:
+            b_pick, b_ev, b_msg = "SKIP (မျှခြေ)", abs(ev_fav), f"NO EDGE / SKIP: ဘော်ဒီကြေး မျှခြေနီးပါး ဖြစ်နေသည် (Fair {fair_b} vs Bookie {bk_b} | EV {ev_fav*100:+.1f}%)"
+    t_pick, t_ev, t_msg = "N/A", 0.0, "ဂိုးပေါင်းကြေး မှားယွင်းနေပါသည်"
+    if ctp:
+        ev_ov = mm_stats(mat, ctp[0], ctp[1], False, True)["ev"]
+        if ev_ov >= 0.04:
+            t_pick, t_ev, t_msg = "Over (ဂိုးပေါ်)", ev_ov, f"VALUE OVER: ဂိုးပေါ် (Over {bk_t}) ကို ရွေးသင့်သည် — Fair ({fair_t}) ထက် သက်သာနေသည် (EV {ev_ov*100:+.1f}%)"
+        elif ev_ov <= -0.04:
+            t_pick, t_ev, t_msg = "Under (ဂိုးအောက်)", -ev_ov, f"VALUE UNDER: ဂိုးအောက် (Under {bk_t}) ကို ရွေးသင့်သည် — Bookie ({bk_t}) က Fair ({fair_t}) ထက် မြင့်နေသည် (EV {-ev_ov*100:+.1f}%)"
+        else:
+            t_pick, t_ev, t_msg = "SKIP (မျှခြေ)", abs(ev_ov), f"NO EDGE: ဂိုးပေါင်း မျှခြေဖြစ်နေသည် (Fair {fair_t} vs Bookie {bk_t} | EV {ev_ov*100:+.1f}%)"
+    return {"b_pick": b_pick, "b_ev": b_ev, "b_msg": b_msg, "t_pick": t_pick, "t_ev": t_ev, "t_msg": t_msg}
+
+def eval_ah(mat, line, odds, is_home=True):
+    net = 0.0
+    for h, a, p in mat:
+        diff = ((h - a) if is_home else (a - h)) + line
+        if diff >= 0.5:
+            net += p * (odds - 1.0)
+        elif abs(diff - 0.25) < 1e-6:
+            net += p * 0.5 * (odds - 1.0)
+        elif abs(diff + 0.25) < 1e-6:
+            net -= p * 0.5
+        elif diff <= -0.5:
+            net -= p
+    return {"ev": net}
+
+def get_h2h_list(token, code, used_yr, prev_yr, all_m, done, ht, at):
+    nh, na = _norm_team(ht), _norm_team(at)
+    def _is_pair(m):
+        mh, ma = _norm_team(m["home"]), _norm_team(m["away"])
+        return {mh, ma} == {nh, na}
+    hmap = {m["id"] or f"{m['date']}_{m['home']}": m for m in done if _is_pair(m)}
+    pid = next((m["id"] for m in all_m if _is_pair(m) and m["id"]), None)
+    if pid:
+        try:
+            hmap.update({m["id"] or f"{m['date']}_{m['home']}": m for m in clean_list(get_h2h(token, pid)) if m["status"] == "FINISHED" and m["hg"] is not None})
+        except Exception:
+            pass
+    for y in range(used_yr - 1, used_yr - max(int(prev_yr), 2) - 1, -1):
+        try:
+            hmap.update({m["id"] or f"{m['date']}_{m['home']}": m for m in clean_list(get_matches(token, code, y)) if m["status"] == "FINISHED" and m["hg"] is not None and _is_pair(m)})
+        except Exception:
+            pass
+    return sorted(hmap.values(), key=lambda x: x["date"])
+
+def _time_weight(date_str, ref_dt, decay=0.0045):
+    try:
+        dt = datetime.strptime(date_str[:10], "%Y-%m-%d")
+        return math.exp(-decay * max((ref_dt - dt).days, 0))
+    except Exception:
+        return 0.6
+
+def _w_avg(vals, weights, fallback):
+    tw = sum(weights)
+    return sum(v * w for v, w in zip(vals, weights)) / tw if tw > 1e-6 else fallback
+
+def compute_model(done, ht, at, form_n=5, h2h=None, wf=0.32, wh=0.15, home_boost=1.04, rho=-0.08, bk_odds=None):
+    ref_dt = datetime.utcnow()
+    d_weights = [_time_weight(m["date"], ref_dt, 0.003) for m in done]
+    avg_h = max(_w_avg([m["hg"] for m in done], d_weights, 1.45), 0.25)
+    avg_a = max(_w_avg([m["ag"] for m in done], d_weights, 1.15), 0.25)
+
+    def st_team(t):
+        hm = [m for m in done if m["home"] == t]
+        am = [m for m in done if m["away"] == t]
+        hw_list = [_time_weight(m["date"], ref_dt, 0.0045) for m in hm]
+        aw_list = [_time_weight(m["date"], ref_dt, 0.0045) for m in am]
+        ha = (_w_avg([m["hg"] for m in hm], hw_list, avg_h) / avg_h) if hm else 1.0
+        hd = (_w_avg([m["ag"] for m in hm], hw_list, avg_a) / avg_a) if hm else 1.0
+        aa = (_w_avg([m["ag"] for m in am], aw_list, avg_a) / avg_a) if am else 1.0
+        ad = (_w_avg([m["hg"] for m in am], aw_list, avg_h) / avg_h) if am else 1.0
+        rec = [m for m in done if m["home"] == t or m["away"] == t][-form_n:]
+        rw = [0.85 ** (len(rec) - 1 - idx) for idx in range(len(rec))]
+        gf = _w_avg([m["hg"] if m["home"] == t else m["ag"] for m in rec], rw, 1.2)
+        ga = _w_avg([m["ag"] if m["home"] == t else m["hg"] for m in rec], rw, 1.2)
+        return ha, hd, aa, ad, gf, ga, rec
+
+    h_ha, h_hd, _, _, h_gf, h_ga, h_rec = st_team(ht)
+    _, _, a_aa, a_ad, a_gf, a_ga, a_rec = st_team(at)
+    bh, ba = h_ha * a_ad * avg_h * home_boost, a_aa * h_hd * avg_a
+    fh, fa = (h_gf + a_ga) / 2.0, (a_gf + h_ga) / 2.0
+
+    if h2h:
+        wb = max(0.0, 1.0 - wf - wh)
+        h2h_w = [_time_weight(m["date"], ref_dt, 0.0015) for m in h2h]
+        hh = _w_avg([m["hg"] if m["home"] == ht else m["ag"] for m in h2h], h2h_w, bh)
+        ha = _w_avg([m["ag"] if m["home"] == ht else m["hg"] for m in h2h], h2h_w, ba)
+        lh, la = max(0.2, wb * bh + wf * fh + wh * hh), max(0.2, wb * ba + wf * fa + wh * ha)
+    else:
+        wb = max(0.0, 1.0 - wf)
+        lh, la = max(0.2, wb * bh + wf * fh), max(0.2, wb * ba + wf * fa)
+
+    mat, hw, dr, aw, o25, btts, bsc, bp = [], 0.0, 0.0, 0.0, 0.0, 0.0, (0, 0), -1.0
+    for h in range(9):
+        ph = math.exp(-lh) * (lh ** h) / math.factorial(h)
+        for a in range(9):
+            p = ph * math.exp(-la) * (la ** a) / math.factorial(a)
+            if (h, a) == (0, 0):
+                p *= max(0.1, 1.0 - lh * la * rho)
+            elif (h, a) == (1, 0):
+                p *= max(0.1, 1.0 + la * rho)
+            elif (h, a) == (0, 1):
+                p *= max(0.1, 1.0 + lh * rho)
+            elif (h, a) == (1, 1):
+                p *= max(0.1, 1.0 - rho)
+            mat.append((h, a, p))
+            if p > bp:
+                bsc, bp = (h, a), p
+            if h > a:
+                hw += p
+            elif h == a:
+                dr += p
+            else:
+                aw += p
+            if h + a > 2:
+                o25 += p
+            if h > 0 and a > 0:
+                btts += p
+
+    tp = hw + dr + aw
+    hw, dr, aw = hw / tp, dr / tp, aw / tp
+    norm_mat = [(h, a, p / tp) for h, a, p in mat]
+
+    if bk_odds and isinstance(bk_odds, dict) and bk_odds.get("h2h"):
+        oh, od, oa = bk_odds["h2h"]
+        inv_sum = (1.0 / oh) + (1.0 / od) + (1.0 / oa)
+        if inv_sum > 0:
+            imp_h, imp_d, imp_a = (1.0 / oh) / inv_sum, (1.0 / od) / inv_sum, (1.0 / oa) / inv_sum
+            hw = 0.75 * hw + 0.25 * imp_h
+            dr = 0.75 * dr + 0.25 * imp_d
+            aw = 0.75 * aw + 0.25 * imp_a
+
+    return {"hw": hw, "dr": dr, "aw": aw, "o25": o25 / tp, "btts": btts / tp, "bsc": bsc, "bp": bp / tp, "lh": lh, "la": la, "mat": norm_mat, "h_gf": h_gf, "h_ga": h_ga, "a_gf": a_gf, "a_ga": a_ga, "h_rec": h_rec, "a_rec": a_rec}
+
+def diagnose_miss(rd, pred_code, pred_p, hg, ag):
+    act_code = "1" if hg > ag else ("X" if hg == ag else "2")
+    if pred_code == act_code:
+        return "မှန်ကန်သည် (Correct)"
+    exp_tot, act_tot = rd["lh"] + rd["la"], hg + ag
+    if pred_p >= 0.60:
+        return "Upset / Overconfidence (60%+ နိုင်ခြေပေးသော်လည်း ရှုံး/သရေကျ)"
+
