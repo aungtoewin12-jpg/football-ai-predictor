@@ -157,14 +157,32 @@ with t_single:
         ah_l, ah_o = oc4.selectbox("Home AH Line", ah_opts, index=b_idx, key=f"ah_{mk}"), oc4.number_input("Home AH Odds", 1.05, 10.0, float(def_aho), 0.05, key=f"aho_{mk}")
         io, ic = [1/oh, 1/od, 1/oa], [1/ch, 1/cd, 1/ca]
         fo, fc = [x/sum(io) for x in io], [x/sum(ic) for x in ic]
-        ahr = eval_ah(res["mat"], float(ah_l), float(ah_o), True)
-
+                    ahr = eval_ah(res["mat"], float(ah_l), float(ah_o), True)
             st.table([{"Market": f"{ht} (1)", "Fair->Bookie": f"{oh:.2f}->{ch:.2f}", "Implied": f"{fo[0]*100:.1f}%->{fc[0]*100:.1f}%", "Model": f"{res['hw']*100:.1f}%", "Edge/EV": f"{(res['hw']-fc[0])*100:+.1f}%"}, {"Market": "Draw (X)", "Fair->Bookie": f"{od:.2f}->{cd:.2f}", "Implied": f"{fo[1]*100:.1f}%->{fc[1]*100:.1f}%", "Model": f"{res['dr']*100:.1f}%", "Edge/EV": f"{(res['dr']-fc[1])*100:+.1f}%"}, {"Market": f"{at} (2)", "Fair->Bookie": f"{oa:.2f}->{ca:.2f}", "Implied": f"{fo[2]*100:.1f}%->{fc[2]*100:.1f}%", "Model": f"{res['aw']*100:.1f}%", "Edge/EV": f"{(res['aw']-fc[2])*100:+.1f}%"}, {"Market": f"{ht} AH ({ah_l:+g})", "Fair->Bookie": f"@{ah_o:.2f}", "Implied": f"{(1/ah_o)*100:.1f}%", "Model": "-", "Edge/EV": f"EV {ahr['ev']*100:+.1f}%"}])
             st.subheader(f"4. Current Team Form (Last {form_n} Matches)")
             f1, f2 = st.columns(2)
             f1.markdown(f"**{ht}** (GF: `{res['h_gf']:.2f}` | GA: `{res['h_ga']:.2f}`)"); f1.table([{"Date": m["date"], "Match": f"{m['home']} vs {m['away']}", "Score": f"{m['hg']}-{m['ag']}"} for m in reversed(res["h_rec"])])
             f2.markdown(f"**{at}** (GF: `{res['a_gf']:.2f}` | GA: `{res['a_ga']:.2f}`)"); f2.table([{"Date": m["date"], "Match": f"{m['home']} vs {m['away']}", "Score": f"{m['hg']}-{m['ag']}"} for m in reversed(res["a_rec"])])
             st.subheader(f"5. Head-to-Head History ({len(h2h)} Matches)")
+            if h2h:
+                def _ctype(c):
+                    cl = str(c).lower()
+                    if "friend" in cl:
+                        return "Friendly"
+                    if any(w in cl for w in ("cup", "fa ", "efl", "carabao", "copa", "coppa", "pokal", "coupe", "champions", "europa", "conference", "shield", "super")):
+                        return "Cup / Intl"
+                    return "League"
+                fc1, fc2 = st.columns(2)
+                csel = fc1.selectbox("ပြိုင်ပွဲ (Competition)", ["All", "League", "Cup / Intl", "Friendly"], key="h2h_c")
+                vsel = fc2.selectbox("ကွင်း (Venue)", ["All Venues", f"{ht} Home Only", f"{at} Home Only"], key="h2h_v")
+                hrows = [{"Date": m["date"], "Type": _ctype(m.get("comp", "")), "Competition": m.get("comp", "-"), "Home": m["home"], "Score": f"{m['hg']} - {m['ag']}", "Away": m["away"]} for m in h2h if (csel == "All" or _ctype(m.get("comp", "")) == csel) and (vsel == "All Venues" or (vsel == f"{ht} Home Only" and m["home"] == ht) or (vsel == f"{at} Home Only" and m["home"] == at))]
+                if hrows:
+                    st.dataframe(hrows, use_container_width=True, hide_index=True)
+                else:
+                    st.info("ရွေးချယ်ထားသော Filter အတွက် မှတ်တမ်း မရှိပါ။")
+            else:
+                st.info("ထိပ်တိုက်တွေ့ဆုံမှု မှတ်တမ်း မတွေ့သေးပါ။")
+
 
 # =====================================================================
 # 🔬 PRO ANALYSIS TAB (Auto-Fetch API Teams + Auto-Calculate)
