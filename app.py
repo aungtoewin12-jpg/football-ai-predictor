@@ -162,7 +162,7 @@ with t_single:
         ahr = eval_ah(res["mat"], float(ah_l), float(ah_o), True)
         st.table([{"Market": f"{ht} (1)", "Fair->Bookie": f"{oh:.2f}->{ch:.2f}", "Implied": f"{fo[0]*100:.1f}%->{fc[0]*100:.1f}%", "Model": f"{res['hw']*100:.1f}%", "Edge/EV": f"{(res['hw']-fc[0])*100:+.1f}%"}, {"Market": "Draw (X)", "Fair->Bookie": f"{od:.2f}->{cd:.2f}", "Implied": f"{fo[1]*100:.1f}%->{fc[1]*100:.1f}%", "Model": f"{res['dr']*100:.1f}%", "Edge/EV": f"{(res['dr']-fc[1])*100:+.1f}%"}, {"Market": f"{at} (2)", "Fair->Bookie": f"{oa:.2f}->{ca:.2f}", "Implied": f"{fo[2]*100:.1f}%->{fc[2]*100:.1f}%", "Model": f"{res['aw']*100:.1f}%", "Edge/EV": f"{(res['aw']-fc[2])*100:+.1f}%"}, {"Market": f"{ht} AH ({ah_l:+g})", "Fair->Bookie": f"@{ah_o:.2f}", "Implied": f"{(1/ah_o)*100:.1f}%", "Model": "-", "Edge/EV": f"EV {ahr['ev']*100:+.1f}%"}])
         st.subheader(f"4. Current Team Form (Last {form_n} Matches)")
-                f1, f2 = st.columns(2)
+        f1, f2 = st.columns(2)
         f1.markdown(f"**{ht}** (GF: `{res['h_gf']:.2f}` | GA: `{res['h_ga']:.2f}`)")
         f1.table([{"Date": m["date"], "Match": f"{m['home']} vs {m['away']}", "Score": f"{m['hg']}-{m['ag']}"} for m in reversed(res["h_rec"])])
         f2.markdown(f"**{at}** (GF: `{res['a_gf']:.2f}` | GA: `{res['a_ga']:.2f}`)")
