@@ -33,11 +33,10 @@ def get_matches(token, code, season):
     return r.json().get("matches", [])
 
 @st.cache_data(ttl=3601, show_spinner=False)
-def get_h2h(token, match_id):
-    host = ".".join(["api", "football-data", "org"])
-    r = requests.get(f"https://{host}/v4/matches/{match_id}/head2head", headers={"X-Auth-Token": token}, params={"limit": 30}, timeout=15)
-    r.raise_for_status()
-    return r.json().get("matches", [])
+def get_team_history(token, team_id):
+    if not team_id: return []
+    r = requests.get(f"https://football-data.org{team_id}/matches", headers={"X-Auth-Token": token}, params={"status": "FINISHED", "limit": 100}, timeout=15)
+    return r.json().get("matches", []) if r.status_code == 200 else []
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_live_odds_events(odds_key, code):
