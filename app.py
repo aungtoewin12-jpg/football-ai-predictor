@@ -43,7 +43,8 @@ with t_single:
     if pfix != flabels[0]:
         sm = up[flabels.index(pfix) - 1]
         ht, at = sm["home"], sm["away"]
-        st.info(f"Matchday {sm['md']} | {sm['date']} {sm['utc'][11:16]} UTC | {sm['status']}")
+        st.info(f"Matchday {sm['md']} | {sm['date']} {sm.get('time_mmt', sm['utc'][11:16])} MMT | {sm['status']}")
+
     else:
         c1, c2 = st.columns(2)
         ht = c1.selectbox("Home Team", teams, 0, key="s_ht")
@@ -188,15 +189,16 @@ with t_single:
             st.info("ထိပ်တိုက်တွေ့ဆုံမှု မှတ်တမ်း မတွေ့သေးပါ။")
 
 
-
-
         with t_daily:
             st.subheader("🔥 Daily Top 3 / Top 5 High-Confidence Picks & AsianBookie Consensus")
-            d_cols = st.columns([3, 1, 1])
+            d_cols = st.columns([2, 1, 1, 1])
             sel_lgs = d_cols[0].multiselect("Leagues ရွေးချယ်ပါ", list(LEAGUES.keys()), default=list(LEAGUES.keys())[:4], key="d_lgs")
-            top_n = d_cols[1].selectbox("Top Picks အရေအတွက်", [3, 5, 8], index=1, key="d_topn")
+            top_n = d_cols[1].selectbox("Top Picks အရေအတွက်", [3, 5, 8, 12], index=1, key="d_topn")
             min_conf = d_cols[2].slider("Min Confidence %", 45, 75, 52, key="d_conf")
+            use_date = d_cols[3].checkbox("Date ဖြင့်ရွေးမည်", value=True, key="d_use_dt")
+            target_date = st.date_input("ခန့်မှန်းလိုသော ရက်စွဲ (Myanmar Date - MMT)", key="d_dt") if use_date else None
 
+        
             ab_raw = fetch_asianbookie_html()
             ab_paste = st.text_area("AsianBookie Hot Picks Copy/Paste (Auto-fetch မရပါက ဤနေရာတွင် ကူးထည့်ပါ)", height=70, key="ab_paste")
             ab_tips = parse_asianbookie_tips(ab_paste if ab_paste.strip() else ab_raw)
@@ -204,12 +206,18 @@ with t_single:
             if st.button("🚀 Analyze Daily Matches", type="primary", key="run_daily"):
                 picks = []
                 prog = st.progress(0.0)
+                sel_date_str = target_date.strftime("%Y-%m-%d") if target_date else ""
                 for idx, l_name in enumerate(sel_lgs):
                     c_code = LEAGUES[l_name]
                     try:
                         am, dm, u_yr = load_auto(token, c_code, int(season_in))
                         odds_evs = get_live_odds_events(odds_key, c_code) if odds_key else []
-                        up_m = [m for m in am if m["status"] in ("SCHEDULED", "TIMED")][:8]
+                        up_m = [m for m in am if m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY")]
+                        if sel_date_str:
+                            up_m = [m for m in up_m if m["date"] == sel_date_str]
+                        else:
+                            up_m = up_m[:8]
+        
                         for m in up_m:
                             b_info = match_bookie_odds(odds_evs, m["home"], m["away"])
                             rd = compute_model(dm, m["home"], m["away"], int(form_n), None, wf_pct/100.0, wh_pct/100.0, h_boost, dc_rho, bk_odds=b_info)
@@ -235,7 +243,7 @@ with t_single:
                             agree = "✅ Agree" if (ab_m and (ab_m["pick"].lower() in pred_side.lower() or (ab_m["pick"] in ("Over", "Under") and ab_m["pick"].lower() in vd["t_pick"].lower()))) else ("⚠️ Diff" if ab_m else "-")
                             picks.append({
                                 "Score": best_p + vd["b_ev"],
-                                "Date": m["date"],
+                                "Date/Time (MMT)": f"{m['date']} {m.get('time_mmt', m['utc'][11:16])}",
                                 "League": c_code,
                                 "Match": f"{m['home']} vs {m['away']}",
                                 "1X2 Pick": f"{pred_side} ({best_p*100:.1f}%)",
@@ -255,7 +263,8 @@ with t_single:
                         p.pop("Score", None)
                     st.table(top_picks)
                 else:
-                    st.info("သတ်မှတ်ထားသော Confidence % နှင့် ကိုက်ညီသော ပွဲစဉ် မတွေ့သေးပါ။")
+                    st.info(f"{'ရွေးချယ်ထားသော ရက်စွဲ (' + sel_date_str + ') နှင့် ' if sel_date_str else ''}သတ်မှတ် Confidence % အတွင်း ပွဲစဉ် မတွေ့သေးပါ။")
+
         
             st.divider()
             st.subheader("📊 Recent Completed Matches Accuracy & Miss Diagnosis")
