@@ -193,9 +193,24 @@ def clean_list(raw):
     res = []
     for m in raw:
         ft = m.get("score", {}).get("fullTime", {})
-        ht, at = m.get("homeTeam", {}).get("name"), m.get("awayTeam", {}).get("name")
+        h_obj = m.get("homeTeam", {}) or {}
+        a_obj = m.get("awayTeam", {}) or {}
+        ht, at = h_obj.get("name"), a_obj.get("name")
         if ht and at:
-            res.append({"id": m.get("id"), "utc": str(m.get("utcDate", "")), "date": str(m.get("utcDate", ""))[:10], "status": m.get("status", ""), "md": m.get("matchday", "-"), "comp": m.get("competition", {}).get("name", ""), "home": ht, "away": at, "hg": int(ft["home"]) if ft.get("home") is not None else None, "ag": int(ft["away"]) if ft.get("away") is not None else None})
+            res.append({
+                "id": m.get("id"),
+                "utc": str(m.get("utcDate", "")),
+                "date": str(m.get("utcDate", ""))[:10],
+                "status": m.get("status", ""),
+                "md": m.get("matchday", "-"),
+                "comp": m.get("competition", {}).get("name", ""),
+                "hid": h_obj.get("id"),
+                "aid": a_obj.get("id"),
+                "home": ht,
+                "away": at,
+                "hg": int(ft["home"]) if ft.get("home") is not None else None,
+                "ag": int(ft["away"]) if ft.get("away") is not None else None
+            })
     res.sort(key=lambda x: x["utc"])
     return res
 
@@ -277,24 +292,55 @@ def eval_ah(mat, line, odds, is_home=True):
             net -= p
     return {"ev": net}
 
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_team_history(token, team_id):
+    if not team_id:
+        return []
+    host = ".".join(["api", "football-data", "org"])
+    r = requests.get(
+        f"https://{host}/v4/teams/{team_id}/matches",
+        headers={"X-Auth-Token": token},
+        params={"status": "FINISHED", "limit": 100},
+        timeout=15
+    )
+    if r.status_code != 200:
+        return []
+    return r.json().get("matches", [])
+
 def get_h2h_list(token, code, used_yr, prev_yr, all_m, done, ht, at):
     nh, na = _norm_team(ht), _norm_team(at)
+
     def _is_pair(m):
         mh, ma = _norm_team(m["home"]), _norm_team(m["away"])
         return {mh, ma} == {nh, na}
+
     hmap = {m["id"] or f"{m['date']}_{m['home']}": m for m in done if _is_pair(m)}
+
+    # 1. H2H Endpoint မှ တိုက်ရိုက်စမ်းသပ်ဆွဲယူခြင်း
     pid = next((m["id"] for m in all_m if _is_pair(m) and m["id"]), None)
     if pid:
         try:
-            hmap.update({m["id"] or f"{m['date']}_{m['home']}": m for m in clean_list(get_h2h(token, pid)) if m["status"] == "FINISHED" and m["hg"] is not None})
+            for m in clean_list(get_h2h(token, pid)):
+                if m["status"] == "FINISHED" and m["hg"] is not None:
+                    hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
         except Exception:
             pass
-    for y in range(used_yr - 1, used_yr - max(int(prev_yr), 2) - 1, -1):
-        try:
-            hmap.update({m["id"] or f"{m['date']}_{m['home']}": m for m in clean_list(get_matches(token, code, y)) if m["status"] == "FINISHED" and m["hg"] is not None and _is_pair(m)})
-        except Exception:
-            pass
+
+    # 2. အသင်း၏ နောက်ဆုံး ပွဲ ၁၀၀ သမိုင်းကြောင်းမှ H2H ပြန်ရှာခြင်း (Free Tier အတွက် အဓိက)
+    if len(hmap) < 2:
+        hid = next((m.get("hid") for m in all_m if _norm_team(m["home"]) == nh and m.get("hid")), None)
+        if not hid:
+            hid = next((m.get("aid") for m in all_m if _norm_team(m["away"]) == nh and m.get("aid")), None)
+        if hid:
+            try:
+                for m in clean_list(get_team_history(token, hid)):
+                    if m["status"] == "FINISHED" and m["hg"] is not None and _is_pair(m):
+                        hmap[m["id"] or f"{m['date']}_{m['home']}"] = m
+            except Exception:
+                pass
+
     return sorted(hmap.values(), key=lambda x: x["date"])
+
 
 def _time_weight(date_str, ref_dt, decay=0.0045):
     try:
