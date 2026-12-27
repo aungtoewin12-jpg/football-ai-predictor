@@ -1,5 +1,5 @@
 import difflib, math, os, re, requests, streamlit as st
-from datetime import datetime
+from datetime import datetime, timedelta
 
 LEAGUES = {"England — Premier League (PL)": "PL", "England — Championship (ELC)": "ELC", "Spain — La Liga (PD)": "PD", "Germany — Bundesliga (BL1)": "BL1", "Italy — Serie A (SA)": "SA", "France — Ligue 1 (FL1)": "FL1", "Netherlands — Eredivisie (DED)": "DED", "Portugal — Primeira Liga (PPL)": "PPL", "UEFA — Champions League (CL)": "CL", "Brazil — Serie A (BSA)": "BSA", "UEFA — European Championship (EC)": "EC", "FIFA — World Cup (WC)": "WC"}
 ODDS_SPORTS = {"PL": "soccer_epl", "ELC": "soccer_efl_champ", "PD": "soccer_spain_la_liga", "BL1": "soccer_germany_bundesliga", "SA": "soccer_italy_serie_a", "FL1": "soccer_france_ligue_one", "DED": "soccer_netherlands_eredivisie", "PPL": "soccer_portugal_primeira_liga", "CL": "soccer_uefa_champs_league", "BSA": "soccer_brazil_campeonato", "EC": "soccer_uefa_european_championship", "WC": "soccer_fifa_world_cup"}
@@ -195,10 +195,34 @@ def clean_list(raw):
         h_obj = m.get("homeTeam", {}) or {}
         a_obj = m.get("awayTeam", {}) or {}
         ht, at = h_obj.get("name"), a_obj.get("name")
+        utc_str = str(m.get("utcDate", ""))
+        date_mmt, time_mmt = utc_str[:10], utc_str[11:16]
+        try:
+            dt_utc = datetime.strptime(utc_str[:19], "%Y-%m-%dT%H:%M:%S")
+            dt_mmt = dt_utc + timedelta(hours=6, minutes=30)
+            date_mmt = dt_mmt.strftime("%Y-%m-%d")
+            time_mmt = dt_mmt.strftime("%H:%M")
+        except Exception:
+            pass
         if ht and at:
-            res.append({"id": m.get("id"), "utc": str(m.get("utcDate", "")), "date": str(m.get("utcDate", ""))[:10], "status": m.get("status", ""), "md": m.get("matchday", "-"), "comp": m.get("competition", {}).get("name", ""), "hid": h_obj.get("id"), "aid": a_obj.get("id"), "home": ht, "away": at, "hg": int(ft["home"]) if ft.get("home") is not None else None, "ag": int(ft["away"]) if ft.get("away") is not None else None})
+            res.append({
+                "id": m.get("id"),
+                "utc": utc_str,
+                "date": date_mmt,
+                "time_mmt": time_mmt,
+                "status": m.get("status", ""),
+                "md": m.get("matchday", "-"),
+                "comp": m.get("competition", {}).get("name", ""),
+                "hid": h_obj.get("id"),
+                "aid": a_obj.get("id"),
+                "home": ht,
+                "away": at,
+                "hg": int(ft["home"]) if ft.get("home") is not None else None,
+                "ag": int(ft["away"]) if ft.get("away") is not None else None
+            })
     res.sort(key=lambda x: x["utc"])
     return res
+
 
 def load_auto(token, code, season):
     all_m = clean_list(get_matches(token, code, season))
