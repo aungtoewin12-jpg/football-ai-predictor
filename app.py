@@ -130,8 +130,46 @@ with t_single:
         else:
             c1, c2 = st.columns(2)
             ht, at = c1.selectbox("Home Team", teams, 0, key="s_ht"), c2.selectbox("Away Team", teams, 1 if len(teams) > 1 else 0, key="s_at")
-        if ht != at:
+                if ht != at:
             h2h = get_h2h_list(token, code, used_yr, prev_yr, all_m, done, ht, at)
+            st.subheader("1.5 Head-to-Head (H2H) History")
+            if h2h:
+                def _comp_type(c_name):
+                    cl = str(c_name).lower()
+                    if any(w in cl for w in ("friend", "club friendly", "international friendly")):
+                        return "Friendly"
+                    if any(w in cl for w in ("cup", "fa ", "efl", "carabao", "copa", "coppa", "pokal", "coupe", "champions", "europa", "conference", "shield", "super")):
+                        return "Cup / Intl"
+                    return "League"
+
+                f1, f2 = st.columns(2)
+                comp_sel = f1.selectbox("ပြိုင်ပွဲအမျိုးအစား (Competition)", ["All", "League", "Cup / Intl", "Friendly"], key="h2h_comp_f")
+                venue_sel = f2.selectbox("ကွင်းအခြေအနေ (Venue)", ["All Venues", f"{ht} Home Only", f"{at} Home Only"], key="h2h_ven_f")
+
+                filtered_h2h = []
+                for m in h2h:
+                    ctype = _comp_type(m.get("comp", ""))
+                    if comp_sel != "All" and ctype != comp_sel:
+                        continue
+                    if venue_sel == f"{ht} Home Only" and m["home"] != ht:
+                        continue
+                    if venue_sel == f"{at} Home Only" and m["home"] != at:
+                        continue
+                    filtered_h2h.append({
+                        "Date": m["date"],
+                        "Type": ctype,
+                        "Competition": m.get("comp", "-"),
+                        "Home": m["home"],
+                        "Score": f"{m['hg']} - {m['ag']}",
+                        "Away": m["away"]
+                    })
+
+                if filtered_h2h:
+                    st.dataframe(filtered_h2h, use_container_width=True, hide_index=True)
+                else:
+                    st.info("ရွေးချယ်ထားသော Filter အတွက် H2H မှတ်တမ်း မရှိပါ။")
+            else:
+                st.info("လက်ရှိ ရာသီအတွင်း ထိပ်တိုက်တွေ့ဆုံမှု မှတ်တမ်း မရှိသေးပါ။")
             res = compute_model(done, ht, at, int(form_n), h2h, wf_pct/100.0, wh_pct/100.0, h_boost, dc_rho)
             st.subheader("2. Potential Winning Result")
             k1, k2, k3, k4 = st.columns(4)
