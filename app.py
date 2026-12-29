@@ -208,7 +208,7 @@ with t_single:
                 picks, err_logs, scanned_cnt = [], [], 0
                 prog = st.progress(0.0)
                 sel_date_str = target_date.strftime("%Y-%m-%d") if target_date else ""
-                            for idx, l_name in enumerate(sel_lgs):
+            for idx, l_name in enumerate(sel_lgs):
                 c_code = LEAGUES[l_name]
                 try:
                     am, dm, u_yr = load_auto(token, c_code, int(season_in))
