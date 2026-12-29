@@ -191,12 +191,12 @@ with t_single:
             st.info(f"ထိပ်တိုက်တွေ့ဆုံမှု မှတ်တမ်း မတွေ့သေးပါ။ (Checked: {ht} vs {at} | Season {used_yr})")
 
         with t_daily:
-            st.subheader("🔥 Daily Top 3 / Top 5 High-Confidence Picks & AsianBookie Consensus")
+            st.subheader("🔥 Daily Top Picks — အားအကောင်းဆုံးနှင့် အသင့်တော်ဆုံး ပွဲစဉ်များ")
             mmt_now = datetime.now(timezone.utc) + timedelta(hours=6, minutes=30)
             d_cols = st.columns([2, 1, 1, 1])
-            sel_lgs = d_cols[0].multiselect("Leagues ရွေးချယ်ပါ", list(LEAGUES.keys()), default=list(LEAGUES.keys())[:4], key="d_lgs")
+            sel_lgs = d_cols[0].multiselect("Leagues ရွေးချယ်ပါ", list(LEAGUES.keys()), default=list(LEAGUES.keys())[:6], key="d_lgs")
             top_n = d_cols[1].selectbox("Top Picks အရေအတွက်", [3, 5, 8, 12], index=1, key="d_topn")
-            min_conf = d_cols[2].slider("Min Confidence %", 40, 75, 48, key="d_conf")
+            min_conf = d_cols[2].slider("Min Confidence %", 40, 75, 50, key="d_conf")
             use_date = d_cols[3].checkbox("Date ဖြင့်ရွေးမည်", value=True, key="d_use_dt")
             target_date = st.date_input("ခန့်မှန်းလိုသော ရက်စွဲ (Myanmar Date - MMT)", value=mmt_now.date(), key="d_dt") if use_date else None
     
@@ -204,7 +204,7 @@ with t_single:
             ab_paste = st.text_area("AsianBookie Hot Picks Copy/Paste (Auto-fetch မရပါက ဤနေရာတွင် ကူးထည့်ပါ)", height=70, key="ab_paste")
             ab_tips = parse_asianbookie_tips(ab_paste if ab_paste.strip() else ab_raw)
     
-            if st.button("🚀 Analyze Daily Matches", type="primary", key="run_daily"):
+            if st.button("🚀 Analyze & Rank Best Daily Picks", type="primary", key="run_daily"):
                 picks, err_logs, scanned_cnt = [], [], 0
                 prog = st.progress(0.0)
                 sel_date_str = target_date.strftime("%Y-%m-%d") if target_date else ""
@@ -220,7 +220,7 @@ with t_single:
                         if sel_date_str:
                             up_m = [m for m in up_m if m.get("date", m.get("utc", "")[:10]) == sel_date_str]
                         else:
-                            up_m = up_m[:8]
+                            up_m = up_m[:10]
                         scanned_cnt += len(up_m)
     
                         for m in up_m:
@@ -245,9 +245,23 @@ with t_single:
                             vd = ai_verdict(rd["mat"], fav_d, dog_d, fh_d, fb_d, bk_b_d, ft_d, bk_t_d)
                             ab_m = match_ab_tip(ab_tips, m["home"], m["away"])
                             ab_str = f"{ab_m['pick']} ({ab_m['raw']})" if ab_m else "-"
-                            agree = "✅ AGREE" if (ab_m and (ab_m["pick"].lower() in pred_side.lower() or (ab_m["pick"] in ("Over", "Under") and ab_m["pick"].lower() in vd["t_pick"].lower()))) else ("⚠️ DISAGREE" if ab_m else "-")
+                            is_agree = bool(ab_m and (ab_m["pick"].lower() in pred_side.lower() or (ab_m["pick"] in ("Over", "Under") and ab_m["pick"].lower() in vd["t_pick"].lower())))
+                            agree = "✅ AGREE" if is_agree else ("⚠️ DISAGREE" if ab_m else "-")
+    
+                            best_ev = max(vd.get("b_ev", 0.0), vd.get("t_ev", 0.0), 0.0)
+                            has_strong_pick = ("ရွေးရန်" in vd["b_pick"] or "ရွေးရန်" in vd["t_pick"] or "Value" in vd["b_pick"] or "Value" in vd["t_pick"])
+                            rank_score = (best_p * 100.0) + (best_ev * 80.0) + (10.0 if is_agree else 0.0) + (4.0 if has_strong_pick else 0.0)
+    
+                            if rank_score >= 68:
+                                tier = "🔥 S-Tier (အားအကောင်းဆုံး)"
+                            elif rank_score >= 58:
+                                tier = "⭐ A-Tier (ရွေးချယ်ရန်သင့်)"
+                            else:
+                                tier = "✅ B-Tier (စောင့်ကြည့်ရန်)"
+    
                             picks.append({
-                                "Score": best_p + vd["b_ev"],
+                                "RankScore": rank_score,
+                                "အဆင့် (Tier)": tier,
                                 "Date/Time (MMT)": f"{m.get('date', '')} {m.get('time_mmt', m.get('utc', '')[11:16])}",
                                 "League": c_code,
                                 "Match": f"{m['home']} vs {m['away']}",
@@ -265,16 +279,18 @@ with t_single:
                 if err_logs:
                     st.warning("API / Data သတိပေးချက်များ: " + " | ".join(err_logs))
     
-                picks.sort(key=lambda x: x["Score"], reverse=True)
+                picks.sort(key=lambda x: x["RankScore"], reverse=True)
                 top_picks = picks[:top_n]
                 if top_picks:
-                    for p in top_picks:
-                        p.pop("Score", None)
-                    st.table(top_picks)
+                    for idx_r, p in enumerate(top_picks, start=1):
+                        p["#"] = f"#{idx_r}"
+                        p.pop("RankScore", None)
+                    cols_order = ["#", "အဆင့် (Tier)", "Date/Time (MMT)", "League", "Match", "1X2 Pick", "Win %", "AI Body Pick (ဘော်ဒီ)", "AI Goal Pick (ဂိုးပေါင်း)", "AsianBookie", "Consensus"]
+                    ordered_picks = [{k: p[k] for k in cols_order if k in p} for p in top_picks]
+                    st.table(ordered_picks)
                 else:
                     st.info(f"စစ်ဆေးပြီးပွဲစဉ် ({scanned_cnt} ပွဲ) အနက် သတ်မှတ်ရက် ({sel_date_str or 'All'}) နှင့် Min Confidence ({min_conf}%) အတွင်း ကိုက်ညီသောပွဲ မတွေ့ပါ။ ('Date ဖြင့်ရွေးမည်' ကို ဖြုတ်၍ သို့မဟုတ် Min Confidence % ကို လျှော့၍ ပြန်စမ်းကြည့်ပါ)")
-
-    
+  
             st.divider()
             st.subheader("📊 Recent Completed Matches Accuracy & Miss Diagnosis")
             diag_lg = st.selectbox("စစ်ဆေးလိုသော League ရွေးပါ", list(LEAGUES.keys()), key="diag_lg")
