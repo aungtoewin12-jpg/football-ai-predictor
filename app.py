@@ -208,60 +208,60 @@ with t_single:
                 picks, err_logs, scanned_cnt = [], [], 0
                 prog = st.progress(0.0)
                 sel_date_str = target_date.strftime("%Y-%m-%d") if target_date else ""
-                for idx, l_name in enumerate(sel_lgs):
-                    c_code = LEAGUES[l_name]
-                    try:
-                        am, dm, u_yr = load_auto(token, c_code, int(season_in))
+                            for idx, l_name in enumerate(sel_lgs):
+                c_code = LEAGUES[l_name]
+                try:
+                    am, dm, u_yr = load_auto(token, c_code, int(season_in))
                     try:
                         odds_evs = get_live_odds_events(odds_key, c_code) if odds_key else []
                     except Exception:
                         odds_evs = []
+                    up_m = [m for m in am if m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY")]
+                    if sel_date_str:
+                        up_m = [m for m in up_m if m.get("date", m.get("utc", "")[:10]) == sel_date_str]
+                    else:
+                        up_m = up_m[:8]
+                    scanned_cnt += len(up_m)
 
-                        up_m = [m for m in am if m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY")]
-                        if sel_date_str:
-                            up_m = [m for m in up_m if m.get("date", m.get("utc", "")[:10]) == sel_date_str]
-                        else:
-                            up_m = up_m[:8]
-                        scanned_cnt += len(up_m)
-    
-                        for m in up_m:
-                            b_info = match_bookie_odds(odds_evs, m["home"], m["away"])
-                            rd = compute_model(dm, m["home"], m["away"], int(form_n), None, wf_pct/100.0, wh_pct/100.0, h_boost, dc_rho, bk_odds=b_info)
-                            best_p = max(rd["hw"], rd["dr"], rd["aw"])
-                            if best_p * 100 < min_conf:
-                                continue
-                            pred_side = m["home"] if rd["hw"] == best_p else ("Draw" if rd["dr"] == best_p else m["away"])
-                            fh_d = rd["hw"] >= rd["aw"]
-                            fav_d = m["home"] if fh_d else m["away"]
-                            dog_d = m["away"] if fh_d else m["home"]
-                            fb_d = fair_mm_line(rd["mat"], True, fh_d)
-                            ft_d = fair_mm_line(rd["mat"], False, True)
-                            bk_b_d, bk_t_d = fb_d, ft_d
-                            if b_info.get("spread"):
-                                pt, hp, ap = b_info["spread"]
-                                bk_b_d = ah_to_mm(pt, hp, ap) if fh_d else ah_to_mm(-pt, ap, hp)
-                            if b_info.get("total"):
-                                tpt, ovp, unp = b_info["total"]
-                                bk_t_d = total_to_mm(tpt, ovp, unp)
-                            vd = ai_verdict(rd["mat"], fav_d, dog_d, fh_d, fb_d, bk_b_d, ft_d, bk_t_d)
-                            ab_m = match_ab_tip(ab_tips, m["home"], m["away"])
-                            ab_str = f"{ab_m['pick']} ({ab_m['raw']})" if ab_m else "-"
-                            agree = "✅ AGREE" if (ab_m and (ab_m["pick"].lower() in pred_side.lower() or (ab_m["pick"] in ("Over", "Under") and ab_m["pick"].lower() in vd["t_pick"].lower()))) else ("⚠️ DISAGREE" if ab_m else "-")
-                            picks.append({
-                                "Score": best_p + vd["b_ev"],
-                                "Date/Time (MMT)": f"{m.get('date', '')} {m.get('time_mmt', m.get('utc', '')[11:16])}",
-                                "League": c_code,
-                                "Match": f"{m['home']} vs {m['away']}",
-                                "1X2 Pick": pred_side,
-                                "Win %": f"{best_p*100:.2f}%",
-                                "AI Body Pick (ဘော်ဒီ)": f"{vd['b_pick']} [{bk_b_d}]",
-                                "AI Goal Pick (ဂိုးပေါင်း)": f"{vd['t_pick']} [{bk_t_d}]",
-                                "AsianBookie": ab_str,
-                                "Consensus": agree
-                            })
-                    except Exception as ex:
-                        err_logs.append(f"{l_name}: {ex}")
-                    prog.progress((idx + 1) / max(len(sel_lgs), 1))
+                    for m in up_m:
+                        b_info = match_bookie_odds(odds_evs, m["home"], m["away"])
+                        rd = compute_model(dm, m["home"], m["away"], int(form_n), None, wf_pct/100.0, wh_pct/100.0, h_boost, dc_rho, bk_odds=b_info)
+                        best_p = max(rd["hw"], rd["dr"], rd["aw"])
+                        if best_p * 100 < min_conf:
+                            continue
+                        pred_side = m["home"] if rd["hw"] == best_p else ("Draw" if rd["dr"] == best_p else m["away"])
+                        fh_d = rd["hw"] >= rd["aw"]
+                        fav_d = m["home"] if fh_d else m["away"]
+                        dog_d = m["away"] if fh_d else m["home"]
+                        fb_d = fair_mm_line(rd["mat"], True, fh_d)
+                        ft_d = fair_mm_line(rd["mat"], False, True)
+                        bk_b_d, bk_t_d = fb_d, ft_d
+                        if b_info.get("spread"):
+                            pt, hp, ap = b_info["spread"]
+                            bk_b_d = ah_to_mm(pt, hp, ap) if fh_d else ah_to_mm(-pt, ap, hp)
+                        if b_info.get("total"):
+                            tpt, ovp, unp = b_info["total"]
+                            bk_t_d = total_to_mm(tpt, ovp, unp)
+                        vd = ai_verdict(rd["mat"], fav_d, dog_d, fh_d, fb_d, bk_b_d, ft_d, bk_t_d)
+                        ab_m = match_ab_tip(ab_tips, m["home"], m["away"])
+                        ab_str = f"{ab_m['pick']} ({ab_m['raw']})" if ab_m else "-"
+                        agree = "✅ AGREE" if (ab_m and (ab_m["pick"].lower() in pred_side.lower() or (ab_m["pick"] in ("Over", "Under") and ab_m["pick"].lower() in vd["t_pick"].lower()))) else ("⚠️ DISAGREE" if ab_m else "-")
+                        picks.append({
+                            "Score": best_p + vd["b_ev"],
+                            "Date/Time (MMT)": f"{m.get('date', '')} {m.get('time_mmt', m.get('utc', '')[11:16])}",
+                            "League": c_code,
+                            "Match": f"{m['home']} vs {m['away']}",
+                            "1X2 Pick": pred_side,
+                            "Win %": f"{best_p*100:.2f}%",
+                            "AI Body Pick (ဘော်ဒီ)": f"{vd['b_pick']} [{bk_b_d}]",
+                            "AI Goal Pick (ဂိုးပေါင်း)": f"{vd['t_pick']} [{bk_t_d}]",
+                            "AsianBookie": ab_str,
+                            "Consensus": agree
+                        })
+                except Exception as ex:
+                    err_logs.append(f"{l_name}: {ex}")
+                prog.progress((idx + 1) / max(len(sel_lgs), 1))
+
     
                 if err_logs:
                     st.warning("API / Data သတိပေးချက်များ: " + " | ".join(err_logs))
