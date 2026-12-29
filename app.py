@@ -188,115 +188,122 @@ with t_single:
         else:
             st.info(f"ထိပ်တိုက်တွေ့ဆုံမှု မှတ်တမ်း မတွေ့သေးပါ။ (Checked: {ht} vs {at} | Season {used_yr})")
 
-        with t_daily:
-            st.subheader("🔥 Daily Top 3 / Top 5 High-Confidence Picks & AsianBookie Consensus")
-            d_cols = st.columns([2, 1, 1, 1])
-            sel_lgs = d_cols[0].multiselect("Leagues ရွေးချယ်ပါ", list(LEAGUES.keys()), default=list(LEAGUES.keys())[:4], key="d_lgs")
-            top_n = d_cols[1].selectbox("Top Picks အရေအတွက်", [3, 5, 8, 12], index=1, key="d_topn")
-            min_conf = d_cols[2].slider("Min Confidence %", 45, 75, 52, key="d_conf")
-            use_date = d_cols[3].checkbox("Date ဖြင့်ရွေးမည်", value=True, key="d_use_dt")
-            target_date = st.date_input("ခန့်မှန်းလိုသော ရက်စွဲ (Myanmar Date - MMT)", key="d_dt") if use_date else None
-        
-            ab_raw = fetch_asianbookie_html()
-            ab_paste = st.text_area("AsianBookie Hot Picks Copy/Paste (Auto-fetch မရပါက ဤနေရာတွင် ကူးထည့်ပါ)", height=70, key="ab_paste")
-            ab_tips = parse_asianbookie_tips(ab_paste if ab_paste.strip() else ab_raw)
-        
-            if st.button("🚀 Analyze Daily Matches", type="primary", key="run_daily"):
-                picks = []
-                prog = st.progress(0.0)
-                sel_date_str = target_date.strftime("%Y-%m-%d") if target_date else ""
-                for idx, l_name in enumerate(sel_lgs):
-                    c_code = LEAGUES[l_name]
-                    try:
-                        am, dm, u_yr = load_auto(token, c_code, int(season_in))
-                        odds_evs = get_live_odds_events(odds_key, c_code) if odds_key else []
-                        up_m = [m for m in am if m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY")]
-                        if sel_date_str:
-                            up_m = [m for m in up_m if m["date"] == sel_date_str]
-                        else:
-                            up_m = up_m[:8]
-        
-                        for m in up_m:
-                            b_info = match_bookie_odds(odds_evs, m["home"], m["away"])
-                            rd = compute_model(dm, m["home"], m["away"], int(form_n), None, wf_pct/100.0, wh_pct/100.0, h_boost, dc_rho, bk_odds=b_info)
-                            best_p = max(rd["hw"], rd["dr"], rd["aw"])
-                            if best_p * 100 < min_conf:
-                                continue
-                            pred_side = m["home"] if rd["hw"] == best_p else ("Draw" if rd["dr"] == best_p else m["away"])
-                            fh_d = rd["hw"] >= rd["aw"]
-                            fav_d = m["home"] if fh_d else m["away"]
-                            dog_d = m["away"] if fh_d else m["home"]
-                            fb_d = fair_mm_line(rd["mat"], True, fh_d)
-                            ft_d = fair_mm_line(rd["mat"], False, True)
-                            bk_b_d, bk_t_d = fb_d, ft_d
-                            if b_info.get("spread"):
-                                pt, hp, ap = b_info["spread"]
-                                bk_b_d = ah_to_mm(pt, hp, ap) if fh_d else ah_to_mm(-pt, ap, hp)
-                            if b_info.get("total"):
-                                tpt, ovp, unp = b_info["total"]
-                                bk_t_d = total_to_mm(tpt, ovp, unp)
-                            vd = ai_verdict(rd["mat"], fav_d, dog_d, fh_d, fb_d, bk_b_d, ft_d, bk_t_d)
-                            ab_m = match_ab_tip(ab_tips, m["home"], m["away"])
-                            ab_str = f"{ab_m['pick']} ({ab_m['raw']})" if ab_m else "-"
-                            agree = "✅ Agree" if (ab_m and (ab_m["pick"].lower() in pred_side.lower() or (ab_m["pick"] in ("Over", "Under") and ab_m["pick"].lower() in vd["t_pick"].lower()))) else ("⚠️ Diff" if ab_m else "-")
-                            picks.append({
-                                "Score": best_p + vd["b_ev"],
-                                "Date/Time (MMT)": f"{m['date']} {m.get('time_mmt', m['utc'][11:16])}",
-                                "League": c_code,
-                                "Match": f"{m['home']} vs {m['away']}",
-                                "1X2 Pick": f"{pred_side} ({best_p*100:.1f}%)",
-                                "AI Body Pick": f"{vd['b_pick']} [{bk_b_d}]",
-                                "AI Goal Pick": f"{vd['t_pick']} [{bk_t_d}]",
-                                "AsianBookie": ab_str,
-                                "Consensus": agree
-                            })
-                    except Exception:
-                        pass
-                    prog.progress((idx + 1) / max(len(sel_lgs), 1))
-        
-                picks.sort(key=lambda x: x["Score"], reverse=True)
-                top_picks = picks[:top_n]
-                if top_picks:
-                    for p in top_picks:
-                        p.pop("Score", None)
-                    st.table(top_picks)
-                else:
-                    st.info(f"{'ရွေးချယ်ထားသော ရက်စွဲ (' + sel_date_str + ') နှင့် ' if sel_date_str else ''}သတ်မှတ် Confidence % အတွင်း ပွဲစဉ် မတွေ့သေးပါ။")
-        
-            st.divider()
-            st.subheader("📊 Recent Completed Matches Accuracy & Miss Diagnosis")
-            diag_lg = st.selectbox("စစ်ဆေးလိုသော League ရွေးပါ", list(LEAGUES.keys()), key="diag_lg")
-            if st.button("🔍 Run Accuracy & Miss Report", key="run_diag"):
-                d_code = LEAGUES[diag_lg]
+            with t_daily:
+        st.subheader("🔥 Daily Top 3 / Top 5 High-Confidence Picks & AsianBookie Consensus")
+        mmt_now = datetime.now(timezone.utc) + timedelta(hours=6, minutes=30)
+        d_cols = st.columns([2, 1, 1, 1])
+        sel_lgs = d_cols[0].multiselect("Leagues ရွေးချယ်ပါ", list(LEAGUES.keys()), default=list(LEAGUES.keys())[:4], key="d_lgs")
+        top_n = d_cols[1].selectbox("Top Picks အရေအတွက်", [3, 5, 8, 12], index=1, key="d_topn")
+        min_conf = d_cols[2].slider("Min Confidence %", 40, 75, 48, key="d_conf")
+        use_date = d_cols[3].checkbox("Date ဖြင့်ရွေးမည်", value=True, key="d_use_dt")
+        target_date = st.date_input("ခန့်မှန်းလိုသော ရက်စွဲ (Myanmar Date - MMT)", value=mmt_now.date(), key="d_dt") if use_date else None
+
+        ab_raw = fetch_asianbookie_html()
+        ab_paste = st.text_area("AsianBookie Hot Picks Copy/Paste (Auto-fetch မရပါက ဤနေရာတွင် ကူးထည့်ပါ)", height=70, key="ab_paste")
+        ab_tips = parse_asianbookie_tips(ab_paste if ab_paste.strip() else ab_raw)
+
+        if st.button("🚀 Analyze Daily Matches", type="primary", key="run_daily"):
+            picks, err_logs, scanned_cnt = [], [], 0
+            prog = st.progress(0.0)
+            sel_date_str = target_date.strftime("%Y-%m-%d") if target_date else ""
+            for idx, l_name in enumerate(sel_lgs):
+                c_code = LEAGUES[l_name]
                 try:
-                    _, d_done, _ = load_auto(token, d_code, int(season_in))
-                    if len(d_done) >= 25:
-                        test_set = d_done[-15:]
-                        train_base = d_done[:-15]
-                        rep_rows, hit = [], 0
-                        for idx, tm in enumerate(test_set):
-                            hist_slice = train_base + test_set[:idx]
-                            rd = compute_model(hist_slice, tm["home"], tm["away"], int(form_n), None, wf_pct/100.0, wh_pct/100.0, h_boost, dc_rho)
-                            probs = {"1": rd["hw"], "X": rd["dr"], "2": rd["aw"]}
-                            p_code = max(probs, key=probs.get)
-                            p_val = probs[p_code]
-                            act = "1" if tm["hg"] > tm["ag"] else ("X" if tm["hg"] == tm["ag"] else "2")
-                            if p_code == act:
-                                hit += 1
-                            rep_rows.append({
-                                "Date": tm["date"],
-                                "Match": f"{tm['home']} vs {tm['away']}",
-                                "Score": f"{tm['hg']}-{tm['ag']}",
-                                "AI Pick": f"{p_code} ({p_val*100:.1f}%)",
-                                "Result": act,
-                                "Diagnosis": diagnose_miss(rd, p_code, p_val, tm["hg"], tm["ag"])
-                            })
-                        st.metric("Recent 15 Matches 1X2 Accuracy", f"{(hit/len(test_set))*100:.1f}% ({hit}/{len(test_set)})")
-                        st.table(rep_rows)
+                    am, dm, u_yr = load_auto(token, c_code, int(season_in))
+                    odds_evs = get_live_odds_events(odds_key, c_code) if odds_key else []
+                    up_m = [m for m in am if m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY")]
+                    if sel_date_str:
+                        up_m = [m for m in up_m if m.get("date", m.get("utc", "")[:10]) == sel_date_str]
                     else:
-                        st.warning("Accuracy စစ်ဆေးရန် ပွဲပြီးရလဒ် အနည်းဆုံး ၂၅ ပွဲ လိုအပ်ပါသည်။")
-                except Exception as e:
-                    st.error(f"Error: {e}")
+                        up_m = up_m[:8]
+                    scanned_cnt += len(up_m)
+
+                    for m in up_m:
+                        b_info = match_bookie_odds(odds_evs, m["home"], m["away"])
+                        rd = compute_model(dm, m["home"], m["away"], int(form_n), None, wf_pct/100.0, wh_pct/100.0, h_boost, dc_rho, bk_odds=b_info)
+                        best_p = max(rd["hw"], rd["dr"], rd["aw"])
+                        if best_p * 100 < min_conf:
+                            continue
+                        pred_side = m["home"] if rd["hw"] == best_p else ("Draw" if rd["dr"] == best_p else m["away"])
+                        fh_d = rd["hw"] >= rd["aw"]
+                        fav_d = m["home"] if fh_d else m["away"]
+                        dog_d = m["away"] if fh_d else m["home"]
+                        fb_d = fair_mm_line(rd["mat"], True, fh_d)
+                        ft_d = fair_mm_line(rd["mat"], False, True)
+                        bk_b_d, bk_t_d = fb_d, ft_d
+                        if b_info.get("spread"):
+                            pt, hp, ap = b_info["spread"]
+                            bk_b_d = ah_to_mm(pt, hp, ap) if fh_d else ah_to_mm(-pt, ap, hp)
+                        if b_info.get("total"):
+                            tpt, ovp, unp = b_info["total"]
+                            bk_t_d = total_to_mm(tpt, ovp, unp)
+                        vd = ai_verdict(rd["mat"], fav_d, dog_d, fh_d, fb_d, bk_b_d, ft_d, bk_t_d)
+                        ab_m = match_ab_tip(ab_tips, m["home"], m["away"])
+                        ab_str = f"{ab_m['pick']} ({ab_m['raw']})" if ab_m else "-"
+                        agree = "✅ AGREE" if (ab_m and (ab_m["pick"].lower() in pred_side.lower() or (ab_m["pick"] in ("Over", "Under") and ab_m["pick"].lower() in vd["t_pick"].lower()))) else ("⚠️ DISAGREE" if ab_m else "-")
+                        picks.append({
+                            "Score": best_p + vd["b_ev"],
+                            "Date/Time (MMT)": f"{m.get('date', '')} {m.get('time_mmt', m.get('utc', '')[11:16])}",
+                            "League": c_code,
+                            "Match": f"{m['home']} vs {m['away']}",
+                            "1X2 Pick": pred_side,
+                            "Win %": f"{best_p*100:.2f}%",
+                            "AI Body Pick (ဘော်ဒီ)": f"{vd['b_pick']} [{bk_b_d}]",
+                            "AI Goal Pick (ဂိုးပေါင်း)": f"{vd['t_pick']} [{bk_t_d}]",
+                            "AsianBookie": ab_str,
+                            "Consensus": agree
+                        })
+                except Exception as ex:
+                    err_logs.append(f"{l_name}: {ex}")
+                prog.progress((idx + 1) / max(len(sel_lgs), 1))
+
+            if err_logs:
+                st.warning("API / Data သတိပေးချက်များ: " + " | ".join(err_logs))
+
+            picks.sort(key=lambda x: x["Score"], reverse=True)
+            top_picks = picks[:top_n]
+            if top_picks:
+                for p in top_picks:
+                    p.pop("Score", None)
+                st.table(top_picks)
+            else:
+                st.info(f"စစ်ဆေးပြီးပွဲစဉ် ({scanned_cnt} ပွဲ) အနက် သတ်မှတ်ရက် ({sel_date_str or 'All'}) နှင့် Min Confidence ({min_conf}%) အတွင်း ကိုက်ညီသောပွဲ မတွေ့ပါ။ ('Date ဖြင့်ရွေးမည်' ကို ဖြုတ်၍ သို့မဟုတ် Min Confidence % ကို လျှော့၍ ပြန်စမ်းကြည့်ပါ)")
+
+        st.divider()
+        st.subheader("📊 Recent Completed Matches Accuracy & Miss Diagnosis")
+        diag_lg = st.selectbox("စစ်ဆေးလိုသော League ရွေးပါ", list(LEAGUES.keys()), key="diag_lg")
+        if st.button("🔍 Run Accuracy & Miss Report", key="run_diag"):
+            d_code = LEAGUES[diag_lg]
+            try:
+                _, d_done, _ = load_auto(token, d_code, int(season_in))
+                if len(d_done) >= 25:
+                    test_set = d_done[-15:]
+                    train_base = d_done[:-15]
+                    rep_rows, hit = [], 0
+                    for idx, tm in enumerate(test_set):
+                        hist_slice = train_base + test_set[:idx]
+                        rd = compute_model(hist_slice, tm["home"], tm["away"], int(form_n), None, wf_pct/100.0, wh_pct/100.0, h_boost, dc_rho)
+                        probs = {"1": rd["hw"], "X": rd["dr"], "2": rd["aw"]}
+                        p_code = max(probs, key=probs.get)
+                        p_val = probs[p_code]
+                        act = "1" if tm["hg"] > tm["ag"] else ("X" if tm["hg"] == tm["ag"] else "2")
+                        if p_code == act:
+                            hit += 1
+                        rep_rows.append({
+                            "Date": tm["date"],
+                            "Match": f"{tm['home']} vs {tm['away']}",
+                            "Score": f"{tm['hg']}-{tm['ag']}",
+                            "AI Pick": f"{p_code} ({p_val*100:.2f}%)",
+                            "Result": act,
+                            "Diagnosis": diagnose_miss(rd, p_code, p_val, tm["hg"], tm["ag"])
+                        })
+                    st.metric("Recent 15 Matches 1X2 Accuracy", f"{(hit/len(test_set))*100:.2f}% ({hit}/{len(test_set)})")
+                    st.table(rep_rows)
+                else:
+                    st.warning("Accuracy စစ်ဆေးရန် ပွဲပြီးရလဒ် အနည်းဆုံး ၂၅ ပွဲ လိုအပ်ပါသည်။")
+            except Exception as e:
+                st.error(f"Error: {e}")
+
 
 
 
