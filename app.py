@@ -8,7 +8,8 @@ st.title("⚽ Football Pro Analysis & AI Betting Value Advisor")
 with st.sidebar:
     st.header("⚙️ Settings & API Keys")
     token = get_token() or st.text_input("FOOTBALL_DATA_API_TOKEN", type="password")
-    odds_key = get_odds_token() or st.text_input("ODDS_API_KEY (Optional)", type="password")
+    custom_odds = st.text_input("ODDS_API_KEY (Optional - အသစ်ပြောင်းရန်)", type="password")
+    odds_key = custom_odds.strip() if custom_odds.strip() else get_odds_token()
     season_in = st.number_input("Season Year", 2020, 2030, 2026)
     prev_yr = st.slider("H2H Past Seasons", 1, 5, 3)
     form_n = st.slider("Recent Form Matches", 3, 10, 5)
@@ -211,7 +212,11 @@ with t_single:
                     c_code = LEAGUES[l_name]
                     try:
                         am, dm, u_yr = load_auto(token, c_code, int(season_in))
+                    try:
                         odds_evs = get_live_odds_events(odds_key, c_code) if odds_key else []
+                    except Exception:
+                        odds_evs = []
+
                         up_m = [m for m in am if m["status"] in ("SCHEDULED", "TIMED", "IN_PLAY")]
                         if sel_date_str:
                             up_m = [m for m in up_m if m.get("date", m.get("utc", "")[:10]) == sel_date_str]
