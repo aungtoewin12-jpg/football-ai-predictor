@@ -5,7 +5,7 @@ LEAGUES = {"England — Premier League (PL)": "PL", "England — Championship (E
 ODDS_SPORTS = {"PL": "soccer_epl", "ELC": "soccer_efl_champ", "PD": "soccer_spain_la_liga", "BL1": "soccer_germany_bundesliga", "SA": "soccer_italy_serie_a", "FL1": "soccer_france_ligue_one", "DED": "soccer_netherlands_eredivisie", "PPL": "soccer_portugal_primeira_liga", "CL": "soccer_uefa_champs_league", "BSA": "soccer_brazil_campeonato", "EC": "soccer_uefa_european_championship", "WC": "soccer_fifa_world_cup"}
 ASIAN_PRIORITY = ("pinnacle", "sbobet", "188bet", "dafabet", "1xbet", "betfair_ex_eu", "marathonbet", "unibet_eu", "williamhill")
 
-def _read_secret(keys):
+def _read_secret(keys): 
     for k in keys:
         try:
             if k in st.secrets:
@@ -48,18 +48,26 @@ def get_live_odds_events(odds_key, code):
     r.raise_for_status()
     return r.json()
 
-@st.cache_data(ttl=1800, show_spinner=False)
+@st.cache_data(ttl=600)
 def fetch_asianbookie_html():
-    hdrs = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36"}
-    for path in ("", "index.cfm", "tips.cfm"):
-        try:
-            host = ".".join(["www", "asianbookie", "com"])
-            r = requests.get(f"https://{host}/{path}", headers=hdrs, timeout=12)
-            if r.status_code == 200 and len(r.text) > 1500 and ("vs" in r.text.lower() or "tipsters pick" in r.text.lower()):
-                return r.text
-        except Exception:
-            pass
+    hdrs = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9"
+    }
+    host = ".".join(["asianbookie", "com"])
+    for scheme in ("https", "http"):
+        for path in ("", "tips"):
+            try:
+                url = f"{scheme}://{host}/{path}".rstrip("/")
+                r = requests.get(url, headers=hdrs, timeout=12)
+                txt_low = r.text.lower()
+                if r.status_code == 200 and len(r.text) > 1500 and any(k in txt_low for k in ("hot picks", "tipsters pick", "asian handicap", "vs")):
+                    return r.text
+            except Exception:
+                pass
     return ""
+
 
 def _norm_team(name):
     s = re.sub(r"\b(fc|cf|afc|sc|ac|as|ssc|rcd|cd|ud|sd|ca|club|de|del|la|the|utd|united)\b", "", name.lower())
@@ -92,8 +100,14 @@ def parse_asianbookie_tips(raw_text):
                         break
         if pick_side:
             tips.append({"home": ht, "away": at, "pick": pick_side, "raw": tail.strip()[:55]})
-    for m in re.finditer(r"([A-Za-z0-9 .'\-]{3,28})\s*\|\s*([A-Za-z0-9 .'\-]{3,28})(?:.{0,120}?)\b(\d{2}%)\s+of\s+tipsters\s+pick\s+([A-Za-z0-9 .'\-]{3,28})", txt, re.I):
-        ht, at, pct, pk = m.group(1).strip(), m.group(2).strip(), m.group(3), m.group(4).strip()
+
+    for m in re.finditer(r"\b(\d{2}%)\s+of\s+tipsters\s+pick\s+([A-Za-z0-9 .'\-]{3,32})", txt, re.I):
+        pct, pk = m.group(1), m.group(2).strip(" |:-")
+        pre = txt[max(0, m.start() - 220):m.start()]
+        clean_pre = re.sub(r"\$[\d.,]+M\s+staked|\d+\s+bets|@\s*[\d.]+|[+-]\d+(?:\.\d+)?|\d{2}%|\b\d{1,2}\s+[A-Z]{3}\b|\b\d{2}:\d{2}\b|Over\s+[\d.]+\s+Goals|Under\s+[\d.]+\s+Goals", " | ", pre, flags=re.I)
+        parts = [p.strip(" |:-") for p in clean_pre.split("|") if len(p.strip(" |:-")) >= 3 and not re.search(r"staked|bets|pick|hot|see all|season|day", p, re.I)]
+        ht = parts[-2] if len(parts) >= 2 else pk
+        at = parts[-1] if len(parts) >= 2 else ""
         if "over" in pk.lower():
             pk_clean = "Over"
         elif "under" in pk.lower():
@@ -102,6 +116,7 @@ def parse_asianbookie_tips(raw_text):
             pk_clean = pk
         tips.append({"home": ht, "away": at, "pick": pk_clean, "raw": f"{pct} tipsters: {pk}"})
     return tips
+
 
 def match_ab_tip(tips, ht, at):
     if not tips:
