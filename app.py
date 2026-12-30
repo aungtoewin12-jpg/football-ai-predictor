@@ -291,40 +291,65 @@ with t_single:
                 else:
                     st.info(f"စစ်ဆေးပြီးပွဲစဉ် ({scanned_cnt} ပွဲ) အနက် သတ်မှတ်ရက် ({sel_date_str or 'All'}) နှင့် Min Confidence ({min_conf}%) အတွင်း ကိုက်ညီသောပွဲ မတွေ့ပါ။ ('Date ဖြင့်ရွေးမည်' ကို ဖြုတ်၍ သို့မဟုတ် Min Confidence % ကို လျှော့၍ ပြန်စမ်းကြည့်ပါ)")
   
-            st.divider()
-            st.subheader("📊 Recent Completed Matches Accuracy & Miss Diagnosis")
-            diag_lg = st.selectbox("စစ်ဆေးလိုသော League ရွေးပါ", list(LEAGUES.keys()), key="diag_lg")
-            if st.button("🔍 Run Accuracy & Miss Report", key="run_diag"):
-                d_code = LEAGUES[diag_lg]
-                try:
-                    _, d_done, _ = load_auto(token, d_code, int(season_in))
-                    if len(d_done) >= 25:
-                        test_set = d_done[-15:]
-                        train_base = d_done[:-15]
-                        rep_rows, hit = [], 0
-                        for idx, tm in enumerate(test_set):
-                            hist_slice = train_base + test_set[:idx]
-                            rd = compute_model(hist_slice, tm["home"], tm["away"], int(form_n), None, wf_pct/100.0, wh_pct/100.0, h_boost, dc_rho)
-                            probs = {"1": rd["hw"], "X": rd["dr"], "2": rd["aw"]}
-                            p_code = max(probs, key=probs.get)
-                            p_val = probs[p_code]
-                            act = "1" if tm["hg"] > tm["ag"] else ("X" if tm["hg"] == tm["ag"] else "2")
-                            if p_code == act:
-                                hit += 1
-                            rep_rows.append({
-                                "Date": tm["date"],
-                                "Match": f"{tm['home']} vs {tm['away']}",
-                                "Score": f"{tm['hg']}-{tm['ag']}",
-                                "AI Pick": f"{p_code} ({p_val*100:.2f}%)",
-                                "Result": act,
-                                "Diagnosis": diagnose_miss(rd, p_code, p_val, tm["hg"], tm["ag"])
-                            })
-                        st.metric("Recent 15 Matches 1X2 Accuracy", f"{(hit/len(test_set))*100:.2f}% ({hit}/{len(test_set)})")
-                        st.table(rep_rows)
-                    else:
-                        st.warning("Accuracy စစ်ဆေးရန် ပွဲပြီးရလဒ် အနည်းဆုံး ၂၅ ပွဲ လိုအပ်ပါသည်။")
-                except Exception as e:
-                    st.error(f"Error: {e}")
+                    st.divider()
+        st.subheader("📊 Recent Completed Matches Accuracy & Miss Diagnosis")
+        d_acc_cols = st.columns([2, 1, 1])
+        diag_lg = d_acc_cols[0].selectbox("စစ်ဆေးလိုသော League ရွေးပါ", list(LEAGUES.keys()), key="diag_lg")
+        test_cnt = d_acc_cols[1].selectbox("စစ်ဆေးမည့် ပွဲအရေအတွက်", [15, 25, 40], index=1, key="diag_cnt")
+        hc_thresh = d_acc_cols[2].slider("High-Conf % သတ်မှတ်ချက်", 50, 65, 55, key="diag_hc")
+
+        if st.button("🔍 Run Accuracy & Miss Report", key="run_diag"):
+            d_code = LEAGUES[diag_lg]
+            try:
+                _, d_done, _ = load_auto(token, d_code, int(season_in))
+                if len(d_done) >= test_cnt + 10:
+                    test_set = d_done[-test_cnt:]
+                    train_base = d_done[:-test_cnt]
+                    rep_rows = []
+                    hit_all, hc_tot, hc_hit, ou_hit = 0, 0, 0, 0
+                    for idx, tm in enumerate(test_set):
+                        hist_slice = train_base + test_set[:idx]
+                        rd = compute_model(hist_slice, tm["home"], tm["away"], int(form_n), None, wf_pct/100.0, wh_pct/100.0, h_boost, dc_rho)
+                        probs = {"1": rd["hw"], "X": rd["dr"], "2": rd["aw"]}
+                        p_code = max(probs, key=probs.get)
+                        p_val = probs[p_code]
+                        act = "1" if tm["hg"] > tm["ag"] else ("X" if tm["hg"] == tm["ag"] else "2")
+                        is_win = (p_code == act)
+                        if is_win:
+                            hit_all += 1
+
+                        is_hc = (p_val * 100.0 >= hc_thresh)
+                        if is_hc:
+                            hc_tot += 1
+                            if is_win:
+                                hc_hit += 1
+
+                        ou_pick = "Over 2.5" if rd["o25"] >= 0.5 else "Under 2.5"
+                        ou_act = "Over 2.5" if (tm["hg"] + tm["ag"]) > 2 else "Under 2.5"
+                        if ou_pick == ou_act:
+                            ou_hit += 1
+
+                        rep_rows.append({
+                            "Date": tm["date"],
+                            "Match": f"{tm['home']} vs {tm['away']}",
+                            "Score": f"{tm['hg']}-{tm['ag']}",
+                            "AI Pick": f"{p_code} ({p_val*100:.2f}%)" + (" 🔥" if is_hc else ""),
+                            "Result": f"{act} ({'✅' if is_win else '❌'})",
+                            "O/U 2.5": f"{ou_pick} ({'✅' if ou_pick == ou_act else '❌'})",
+                            "Diagnosis": diagnose_miss(rd, p_code, p_val, tm["hg"], tm["ag"])
+                        })
+
+                    m_cols = st.columns(3)
+                    m_cols[0].metric(f"Overall 1X2 ({test_cnt} ပွဲ)", f"{(hit_all/test_cnt)*100:.2f}% ({hit_all}/{test_cnt})")
+                    hc_pct_str = f"{(hc_hit/hc_tot)*100:.2f}% ({hc_hit}/{hc_tot})" if hc_tot > 0 else "0.00% (0/0)"
+                    m_cols[1].metric(f"🔥 High-Conf ({hc_thresh}%+)", hc_pct_str)
+                    m_cols[2].metric(f"⚽ Over/Under 2.5", f"{(ou_hit/test_cnt)*100:.2f}% ({ou_hit}/{test_cnt})")
+                    st.table(rep_rows)
+                else:
+                    st.warning(f"Accuracy စစ်ဆေးရန် ပွဲပြီးရလဒ် အနည်းဆုံး {test_cnt + 10} ပွဲ လိုအပ်ပါသည်။")
+            except Exception as e:
+                st.error(f"Error: {e}")
+
 
 
 
