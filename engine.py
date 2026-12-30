@@ -267,7 +267,7 @@ SPORTSDB_LEAGUE_IDS = {
 
 def load_extra_csv_league(code, season):
     base_uk = ".".join(["www", "football-data", "co", "uk"])
-    fix_url = "/".join([f"https://{base_uk}", "fixtures.csv"])
+    fix_url = "https://www.football-data.co.uk/fixtures.csv"
     comp_name = EXTRA_CSV_LEAGUES.get(code, code)
     all_m, done, seen_keys = [], [], set()
 
