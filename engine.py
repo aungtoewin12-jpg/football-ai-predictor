@@ -262,16 +262,16 @@ def load_extra_csv_league(code, season):
     comp_name = EXTRA_CSV_LEAGUES.get(code, code)
     all_m, done, seen_keys = [], [], set()
 
-def parse_dt_mmt(d_raw, t_raw):
-    t_clean = (t_raw or "15:00").strip()[:5] or "15:00"
-       for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%y %H:%M"):
-           try:
-               dt_utc = datetime.strptime(f"{d_raw.strip()} {t_clean}", fmt)
-               dt_mmt = dt_utc + timedelta(hours=6, minutes=30)
-               return dt_mmt.strftime("%Y-%m-%d"), dt_mmt.strftime("%H:%M"), dt_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
-           except Exception:
-               pass
-       return d_raw.strip(), t_clean, d_raw.strip()
+    def parse_dt_mmt(d_raw, t_raw):
+        t_clean = (t_raw or "15:00").strip()[:5] or "15:00"
+        for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%y %H:%M"):
+            try:
+                dt_utc = datetime.strptime(f"{d_raw.strip()} {t_clean}", fmt)
+                dt_mmt = dt_utc + timedelta(hours=6, minutes=30)
+                return dt_mmt.strftime("%Y-%m-%d"), dt_mmt.strftime("%H:%M"), dt_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+            except Exception:
+                pass
+        return d_raw.strip(), t_clean, d_raw.strip()
 
     for idx, row in enumerate(_fetch_csv_rows(hist_url)):
         ht = (row.get("HomeTeam") or "").strip()
@@ -315,7 +315,6 @@ def parse_dt_mmt(d_raw, t_raw):
     done.sort(key=lambda x: x["utc"])
     return all_m, done, season
 
-
 def load_auto(token, code, season):
     if code in EXTRA_CSV_LEAGUES:
         return load_extra_csv_league(code, season)
@@ -327,7 +326,6 @@ def load_auto(token, code, season):
         if alt_done:
             return alt_m, alt_done, season - 1
     return all_m, done, season
-
  
 def parse_mm(text):
     s = text.strip().replace(" ", "")
