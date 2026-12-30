@@ -257,8 +257,9 @@ def _fetch_csv_rows(url):
 
 def load_extra_csv_league(code, season):
     yr_short = f"{str(season)[-2:]}{str(season + 1)[-2:]}"
-    hist_url = f"https://football-data.co.uk{yr_short}/{code}.csv"
-    fix_url = "https://www.football-data.co.uk/fixtures.csv"
+    base_uk = ".".join(["www", "football-data", "co", "uk"])
+    hist_url = "/".join([f"https://{base_uk}", "mmz4281", yr_short, f"{code}.csv"])
+    fix_url = "/".join([f"https://{base_uk}", "fixtures.csv"])
     comp_name = EXTRA_CSV_LEAGUES.get(code, code)
     all_m, done, seen_keys = [], [], set()
 
