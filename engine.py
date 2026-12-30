@@ -255,17 +255,22 @@ def _fetch_csv_rows(url):
     txt = r.text.lstrip("\ufeff")
     return list(csv.DictReader(io.StringIO(txt)))
 
+SPORTSDB_LEAGUE_IDS = {
+    "SC0": "4330",
+    "B1": "4338",
+    "T1": "4339",
+    "G1": "4336",
+}
+
 def load_extra_csv_league(code, season):
-    yr_short = f"{str(season)[-2:]}{str(season + 1)[-2:]}"
     base_uk = ".".join(["www", "football-data", "co", "uk"])
-    hist_url = "/".join([f"https://{base_uk}", "mmz4281", yr_short, f"{code}.csv"])
     fix_url = "/".join([f"https://{base_uk}", "fixtures.csv"])
     comp_name = EXTRA_CSV_LEAGUES.get(code, code)
     all_m, done, seen_keys = [], [], set()
 
     def parse_dt_mmt(d_raw, t_raw):
         t_clean = (t_raw or "15:00").strip()[:5] or "15:00"
-        for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%y %H:%M"):
+        for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%y %H:%M", "%Y-%m-%d %H:%M"):
             try:
                 dt_utc = datetime.strptime(f"{d_raw.strip()} {t_clean}", fmt)
                 dt_mmt = dt_utc + timedelta(hours=6, minutes=30)
@@ -274,26 +279,34 @@ def load_extra_csv_league(code, season):
                 pass
         return d_raw.strip(), t_clean, d_raw.strip()
 
-    for idx, row in enumerate(_fetch_csv_rows(hist_url)):
-        ht = (row.get("HomeTeam") or "").strip()
-        at = (row.get("AwayTeam") or "").strip()
-        d_raw = (row.get("Date") or "").strip()
-        if not ht or not at or not d_raw:
+    for yr in (season, season - 1):
+        yr_short = f"{str(yr)[-2:]}{str(yr + 1)[-2:]}"
+        hist_url = "/".join([f"https://{base_uk}", "mmz4281", yr_short, f"{code}.csv"])
+        rows = _fetch_csv_rows(hist_url)
+        if not rows:
             continue
-        d_str, t_str, u_str = parse_dt_mmt(d_raw, row.get("Time"))
-        hg_s, ag_s = (row.get("FTHG") or "").strip(), (row.get("FTAG") or "").strip()
-        hg = int(hg_s) if hg_s.isdigit() else None
-        ag = int(ag_s) if ag_s.isdigit() else None
-        item = {
-            "id": 800000 + idx, "utc": u_str, "date": d_str, "time_mmt": t_str,
-            "status": "FINISHED" if hg is not None else "SCHEDULED",
-            "md": "-", "comp": comp_name, "hid": None, "aid": None,
-            "home": ht, "away": at, "hg": hg, "ag": ag
-        }
-        all_m.append(item)
-        seen_keys.add((d_str, ht.lower(), at.lower()))
-        if hg is not None and ag is not None:
-            done.append(item)
+        for idx, row in enumerate(rows):
+            ht = (row.get("HomeTeam") or "").strip()
+            at = (row.get("AwayTeam") or "").strip()
+            d_raw = (row.get("Date") or "").strip()
+            if not ht or not at or not d_raw:
+                continue
+            d_str, t_str, u_str = parse_dt_mmt(d_raw, row.get("Time"))
+            hg_s, ag_s = (row.get("FTHG") or "").strip(), (row.get("FTAG") or "").strip()
+            hg = int(hg_s) if hg_s.isdigit() else None
+            ag = int(ag_s) if ag_s.isdigit() else None
+            item = {
+                "id": 800000 + idx, "utc": u_str, "date": d_str, "time_mmt": t_str,
+                "status": "FINISHED" if hg is not None else "SCHEDULED",
+                "md": "-", "comp": comp_name, "hid": None, "aid": None,
+                "home": ht, "away": at, "hg": hg, "ag": ag
+            }
+            all_m.append(item)
+            seen_keys.add((d_str, ht.lower()[:6], at.lower()[:6]))
+            if hg is not None and ag is not None:
+                done.append(item)
+        if done:
+            break
 
     for idx, row in enumerate(_fetch_csv_rows(fix_url)):
         if (row.get("Div") or "").strip().upper() != code:
@@ -304,17 +317,49 @@ def load_extra_csv_league(code, season):
         if not ht or not at or not d_raw:
             continue
         d_str, t_str, u_str = parse_dt_mmt(d_raw, row.get("Time"))
-        if (d_str, ht.lower(), at.lower()) in seen_keys:
+        k = (d_str, ht.lower()[:6], at.lower()[:6])
+        if k in seen_keys:
             continue
+        seen_keys.add(k)
         all_m.append({
             "id": 900000 + idx, "utc": u_str, "date": d_str, "time_mmt": t_str,
             "status": "SCHEDULED", "md": "-", "comp": comp_name, "hid": None, "aid": None,
             "home": ht, "away": at, "hg": None, "ag": None
         })
 
+    sdb_id = SPORTSDB_LEAGUE_IDS.get(code)
+    if sdb_id:
+        try:
+            sdb_host = ".".join(["www", "thesportsdb", "com"])
+            sdb_url = "/".join([f"https://{sdb_host}", "api", "v1", "json", "3", f"eventsnextleague.php?id={sdb_id}"])
+            r_sdb = requests.get(sdb_url, timeout=10)
+            if r_sdb.status_code == 200:
+                evs = r_sdb.json().get("events") or []
+                for idx, ev in enumerate(evs):
+                    ht = (ev.get("strHomeTeam") or "").strip()
+                    at = (ev.get("strAwayTeam") or "").strip()
+                    d_raw = (ev.get("dateEvent") or "").strip()
+                    t_raw = (ev.get("strTime") or "15:00:00")[:5]
+                    if not ht or not at or not d_raw:
+                        continue
+                    d_str, t_str, u_str = parse_dt_mmt(d_raw, t_raw)
+                    k = (d_str, ht.lower()[:6], at.lower()[:6])
+                    if k in seen_keys:
+                        continue
+                    seen_keys.add(k)
+                    all_m.append({
+                        "id": 950000 + idx, "utc": u_str, "date": d_str, "time_mmt": t_str,
+                        "status": "SCHEDULED", "md": ev.get("intRound") or "-",
+                        "comp": comp_name, "hid": None, "aid": None,
+                        "home": ht, "away": at, "hg": None, "ag": None
+                    })
+        except Exception:
+            pass
+
     all_m.sort(key=lambda x: x["utc"])
     done.sort(key=lambda x: x["utc"])
     return all_m, done, season
+
 
 def load_auto(token, code, season):
     if code in EXTRA_CSV_LEAGUES:
