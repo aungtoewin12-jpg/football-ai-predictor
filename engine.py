@@ -248,12 +248,15 @@ EXTRA_CSV_LEAGUES = {
 @st.cache_data(ttl=900)
 def _fetch_csv_rows(url):
     import csv, io
-    hdrs = {"User-Agent": "Mozilla/5.0"}
-    r = requests.get(url, headers=hdrs, timeout=15)
-    if r.status_code != 200 or not r.text:
+    hdrs = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    try:
+        r = requests.get(url, headers=hdrs, timeout=15)
+        if r.status_code != 200 or not r.text or "<html" in r.text.lower()[:200]:
+            return []
+        txt = r.text.lstrip("\ufeff")
+        return list(csv.DictReader(io.StringIO(txt)))
+    except Exception:
         return []
-    txt = r.text.lstrip("\ufeff")
-    return list(csv.DictReader(io.StringIO(txt)))
 
 SPORTSDB_LEAGUE_IDS = {
     "SC0": "4330",
