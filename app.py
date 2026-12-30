@@ -11,12 +11,12 @@ with st.sidebar:
     custom_odds = st.text_input("ODDS_API_KEY (Optional - အသစ်ပြောင်းရန်)", type="password")
     odds_key = custom_odds.strip() if custom_odds.strip() else get_odds_token()
     season_in = st.number_input("Season Year", 2020, 2030, 2026)
-    prev_yr = st.slider("H2H Past Seasons", 1, 5, 3)
+    prev_yr = st.slider("H2H Past Seasons", 1, 5, 2)
     form_n = st.slider("Recent Form Matches", 3, 10, 5)
-    wf_pct = st.slider("Form Weight %", 10, 60, 32)
-    wh_pct = st.slider("H2H Weight %", 0, 40, 15)
-    h_boost = st.slider("Home Advantage Boost", 1.00, 1.20, 1.04, 0.01)
-    dc_rho = st.slider("Dixon-Coles Rho", -0.20, 0.00, -0.08, 0.01)
+    wf_pct = st.slider("Form Weight %", 10, 60, 45)
+    wh_pct = st.slider("H2H Weight %", 0, 40, 8)
+    h_boost = st.slider("Home Advantage Boost", 1.00, 1.20, 1.08, 0.01)
+    dc_rho = st.slider("Dixon-Coles Rho", -0.20, 0.00, -0.06, 0.01)
 
 if not token:
     st.warning("Sidebar တွင် FOOTBALL_DATA_API_TOKEN ထည့်သွင်းပါ။")
