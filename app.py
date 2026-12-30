@@ -65,16 +65,16 @@ with t_single:
 
         st.subheader("2. Potential Winning Result")
         k1, k2, k3, k4 = st.columns(4)
-        k1.metric(f"{ht} Win", f"{res['hw']*100:.2f}%")
-        k2.metric("Draw", f"{res['dr']*100:.2f}%")
-        k3.metric(f"{at} Win", f"{res['aw']*100:.2f}%")
-        k4.metric("Best Score", f"{res['bsc'][0]}-{res['bsc'][1]} ({res['bp']*100:.2f}%)")
+        k1.metric(f"{ht} Win", f"{round(res['hw']*100)}%")
+        k2.metric("Draw", f"{round(res['dr']*100)}%")
+        k3.metric(f"{at} Win", f"{round(res['aw']*100)}%")
+        k4.metric("Best Score", f"{res['bsc'][0]}-{res['bsc'][1]} ({round(res['bp']*100)}%)")
 
         g1, g2, g3, g4 = st.columns(4)
-        g1.metric("Over 2.5", f"{res['o25']*100:.2f}%")
-        g2.metric("Under 2.5", f"{(1-res['o25'])*100:.2f}%")
-        g3.metric("BTTS Yes", f"{res['btts']*100:.2f}%")
-        g4.metric("BTTS No", f"{(1-res['btts'])*100:.2f}%")
+        g1.metric("Over 2.5", f"{round(res['o25']*100)}%")
+        g2.metric("Under 2.5", f"{round((1-res['o25'])*100)}%")
+        g3.metric("BTTS Yes", f"{round(res['btts']*100)}%")
+        g4.metric("BTTS No", f"{round((1-res['btts'])*100)}%")
         st.caption(f"xG: {ht} {res['lh']:.2f} - {res['la']:.2f} {at}")
 
         st.subheader("3. Model Fair Line vs Asian Bookies & AI Suggestion")
@@ -127,7 +127,7 @@ with t_single:
                     mm_b = ah_to_mm(pt, hp, ap) if fh else ah_to_mm(-pt, ap, hp)
                     body_col = f"{fav} {mm_b} (AH {f_line:+g})"
                     v_b = ai_verdict(res["mat"], fav, dog, fh, fb, mm_b, ft, ft)
-                    pick_col = f"{v_b['b_pick']} ({v_b['b_ev']*100:+.1f}%)"
+                    pick_col = f"{v_b['b_pick']} ({round(v_b['b_ev']*100):+d}%)"
                 if b_item.get("total"):
                     tpt, ovp, unp = b_item["total"]
                     mm_t = total_to_mm(tpt, ovp, unp)
