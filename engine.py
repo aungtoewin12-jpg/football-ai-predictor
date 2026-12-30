@@ -423,41 +423,73 @@ def _w_avg(vals, weights, fallback):
     tw = sum(weights)
     return sum(v * w for v, w in zip(vals, weights)) / tw if tw > 1e-6 else fallback
 
-def compute_model(done, ht, at, form_n=5, h2h=None, wf=0.32, wh=0.15, home_boost=1.04, rho=-0.08, bk_odds=None):
-    ref_dt = datetime.utcnow()
-    d_weights = [_time_weight(m["date"], ref_dt, 0.003) for m in done]
+def compute_model(done, ht, at, form_n=5, h2h=None, wf=0.45, wh=0.08, home_boost=1.08, rho=-0.06, bk_odds=None):
+    try:
+        ref_dt = datetime.strptime(done[-1]["date"][:10], "%Y-%m-%d") if done else datetime.utcnow()
+    except Exception:
+        ref_dt = datetime.utcnow()
+
+    d_weights = [_time_weight(m["date"], ref_dt, 0.005) for m in done]
     avg_h = max(_w_avg([m["hg"] for m in done], d_weights, 1.45), 0.25)
     avg_a = max(_w_avg([m["ag"] for m in done], d_weights, 1.15), 0.25)
 
-    def st_team(t):
+    def raw_rates(t):
         hm = [m for m in done if m["home"] == t]
         am = [m for m in done if m["away"] == t]
-        hw_list = [_time_weight(m["date"], ref_dt, 0.0045) for m in hm]
-        aw_list = [_time_weight(m["date"], ref_dt, 0.0045) for m in am]
-        ha = (_w_avg([m["hg"] for m in hm], hw_list, avg_h) / avg_h) if hm else 1.0
-        hd = (_w_avg([m["ag"] for m in hm], hw_list, avg_a) / avg_a) if hm else 1.0
-        aa = (_w_avg([m["ag"] for m in am], aw_list, avg_a) / avg_a) if am else 1.0
-        ad = (_w_avg([m["hg"] for m in am], aw_list, avg_h) / avg_h) if am else 1.0
+        hw_l = [_time_weight(m["date"], ref_dt, 0.009) for m in hm]
+        aw_l = [_time_weight(m["date"], ref_dt, 0.009) for m in am]
+        k_shrink = 3.0
+        ha_raw = (_w_avg([m["hg"] for m in hm], hw_l, avg_h) / avg_h) if hm else 1.0
+        hd_raw = (_w_avg([m["ag"] for m in hm], hw_l, avg_a) / avg_a) if hm else 1.0
+        aa_raw = (_w_avg([m["ag"] for m in am], aw_l, avg_a) / avg_a) if am else 1.0
+        ad_raw = (_w_avg([m["hg"] for m in am], aw_l, avg_h) / avg_h) if am else 1.0
+        ha = (ha_raw * len(hm) + 1.0 * k_shrink) / (len(hm) + k_shrink)
+        hd = (hd_raw * len(hm) + 1.0 * k_shrink) / (len(hm) + k_shrink)
+        aa = (aa_raw * len(am) + 1.0 * k_shrink) / (len(am) + k_shrink)
+        ad = (ad_raw * len(am) + 1.0 * k_shrink) / (len(am) + k_shrink)
+        return ha, hd, aa, ad
+
+    team_set = {m["home"] for m in done} | {m["away"] for m in done}
+    strengths = {t: raw_rates(t) for t in team_set}
+
+    def st_team(t):
+        ha, hd, aa, ad = strengths.get(t, (1.0, 1.0, 1.0, 1.0))
         rec = [m for m in done if m["home"] == t or m["away"] == t][-form_n:]
-        rw = [0.85 ** (len(rec) - 1 - idx) for idx in range(len(rec))]
-        gf = _w_avg([m["hg"] if m["home"] == t else m["ag"] for m in rec], rw, 1.2)
-        ga = _w_avg([m["ag"] if m["home"] == t else m["hg"] for m in rec], rw, 1.2)
+        rw = [0.78 ** (len(rec) - 1 - idx) for idx in range(len(rec))]
+        adj_gf, adj_ga = [], []
+        for m in rec:
+            is_h = (m["home"] == t)
+            opp = m["away"] if is_h else m["home"]
+            o_ha, o_hd, o_aa, o_ad = strengths.get(opp, (1.0, 1.0, 1.0, 1.0))
+            gf_m = m["hg"] if is_h else m["ag"]
+            ga_m = m["ag"] if is_h else m["hg"]
+            opp_def = o_ad if is_h else o_hd
+            opp_att = o_aa if is_h else o_ha
+            adj_gf.append(gf_m / max(0.55, min(1.65, opp_def)))
+            adj_ga.append(ga_m / max(0.55, min(1.65, opp_att)))
+        gf = _w_avg(adj_gf, rw, 1.25)
+        ga = _w_avg(adj_ga, rw, 1.25)
         return ha, hd, aa, ad, gf, ga, rec
 
     h_ha, h_hd, _, _, h_gf, h_ga, h_rec = st_team(ht)
     _, _, a_aa, a_ad, a_gf, a_ga, a_rec = st_team(at)
-    bh, ba = h_ha * a_ad * avg_h * home_boost, a_aa * h_hd * avg_a
-    fh, fa = (h_gf + a_ga) / 2.0, (a_gf + h_ga) / 2.0
+
+    bh = h_ha * a_ad * avg_h * home_boost
+    ba = a_aa * h_hd * avg_a
+    fh = ((h_gf * a_ad) + (a_ga * h_ha)) / 2.0 * (home_boost ** 0.5)
+    fa = ((a_gf * h_hd) + (h_ga * a_aa)) / 2.0 / (home_boost ** 0.3)
 
     if h2h:
         wb = max(0.0, 1.0 - wf - wh)
-        h2h_w = [_time_weight(m["date"], ref_dt, 0.0015) for m in h2h]
+        h2h_w = [_time_weight(m["date"], ref_dt, 0.0025) for m in h2h]
         hh = _w_avg([m["hg"] if m["home"] == ht else m["ag"] for m in h2h], h2h_w, bh)
-        ha = _w_avg([m["ag"] if m["home"] == ht else m["hg"] for m in h2h], h2h_w, ba)
-        lh, la = max(0.2, wb * bh + wf * fh + wh * hh), max(0.2, wb * ba + wf * fa + wh * ha)
+        ha_g = _w_avg([m["ag"] if m["home"] == ht else m["hg"] for m in h2h], h2h_w, ba)
+        lh = max(0.22, wb * bh + wf * fh + wh * hh)
+        la = max(0.22, wb * ba + wf * fa + wh * ha_g)
     else:
         wb = max(0.0, 1.0 - wf)
-        lh, la = max(0.2, wb * bh + wf * fh), max(0.2, wb * ba + wf * fa)
+        lh = max(0.22, wb * bh + wf * fh)
+        la = max(0.22, wb * ba + wf * fa)
 
     mat, hw, dr, aw, o25, btts, bsc, bp = [], 0.0, 0.0, 0.0, 0.0, 0.0, (0, 0), -1.0
     for h in range(9):
@@ -495,11 +527,12 @@ def compute_model(done, ht, at, form_n=5, h2h=None, wf=0.32, wh=0.15, home_boost
         inv_sum = (1.0 / oh) + (1.0 / od) + (1.0 / oa)
         if inv_sum > 0:
             imp_h, imp_d, imp_a = (1.0 / oh) / inv_sum, (1.0 / od) / inv_sum, (1.0 / oa) / inv_sum
-            hw = 0.75 * hw + 0.25 * imp_h
-            dr = 0.75 * dr + 0.25 * imp_d
-            aw = 0.75 * aw + 0.25 * imp_a
+            hw = 0.70 * hw + 0.30 * imp_h
+            dr = 0.70 * dr + 0.30 * imp_d
+            aw = 0.70 * aw + 0.30 * imp_a
 
     return {"hw": hw, "dr": dr, "aw": aw, "o25": o25 / tp, "btts": btts / tp, "bsc": bsc, "bp": bp / tp, "lh": lh, "la": la, "mat": norm_mat, "h_gf": h_gf, "h_ga": h_ga, "a_gf": a_gf, "a_ga": a_ga, "h_rec": h_rec, "a_rec": a_rec}
+
 
 def diagnose_miss(rd, pred_code, pred_p, hg, ag):
     act_code = "1" if hg > ag else ("X" if hg == ag else "2")
