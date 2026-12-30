@@ -1,8 +1,8 @@
 import difflib, math, os, re, requests, streamlit as st
 from datetime import datetime, timedelta
 
-LEAGUES = {"England — Premier League (PL)": "PL", "England — Championship (ELC)": "ELC", "Spain — La Liga (PD)": "PD", "Germany — Bundesliga (BL1)": "BL1", "Italy — Serie A (SA)": "SA", "France — Ligue 1 (FL1)": "FL1", "Netherlands — Eredivisie (DED)": "DED", "Portugal — Primeira Liga (PPL)": "PPL", "UEFA — Champions League (CL)": "CL", "Brazil — Serie A (BSA)": "BSA", "UEFA — European Championship (EC)": "EC", "FIFA — World Cup (WC)": "WC"}
-ODDS_SPORTS = {"PL": "soccer_epl", "ELC": "soccer_efl_champ", "PD": "soccer_spain_la_liga", "BL1": "soccer_germany_bundesliga", "SA": "soccer_italy_serie_a", "FL1": "soccer_france_ligue_one", "DED": "soccer_netherlands_eredivisie", "PPL": "soccer_portugal_primeira_liga", "CL": "soccer_uefa_champs_league", "BSA": "soccer_brazil_campeonato", "EC": "soccer_uefa_european_championship", "WC": "soccer_fifa_world_cup"}
+LEAGUES = {"England — Premier League (PL)": "PL", "England — Championship (ELC)": "ELC", "Spain — La Liga (PD)": "PD", "Germany — Bundesliga (BL1)": "BL1", "Italy — Serie A (SA)": "SA", "France — Ligue 1 (FL1)": "FL1", "Netherlands — Eredivisie (DED)": "DED", "Portugal — Primeira Liga (PPL)": "PPL", "UEFA — Champions League (CL)": "CL", "Brazil — Serie A (BSA)": "BSA", "UEFA — European Championship (EC)": "EC", "FIFA — World Cup (WC)": "WC",  "Scotland — Premiership (SC0)": "SC0", "Belgium — Pro League (B1)": "B1", "Turkey — Super Lig (T1)": "T1", "Greece — Super League (G1)": "G1"}
+ODDS_SPORTS = {"PL": "soccer_epl", "ELC": "soccer_efl_champ", "PD": "soccer_spain_la_liga", "BL1": "soccer_germany_bundesliga", "SA": "soccer_italy_serie_a", "FL1": "soccer_france_ligue_one", "DED": "soccer_netherlands_eredivisie", "PPL": "soccer_portugal_primeira_liga", "CL": "soccer_uefa_champs_league", "BSA": "soccer_brazil_campeonato", "EC": "soccer_uefa_european_championship", "SC0": "soccer_spl", "B1": "soccer_belgium_first_div", "T1": "soccer_turkey_super_league", "G1": "soccer_greece_super_league", "WC": "soccer_fifa_world_cup"}
 ASIAN_PRIORITY = ("pinnacle", "sbobet", "188bet", "dafabet", "1xbet", "betfair_ex_eu", "marathonbet", "unibet_eu", "williamhill")
 
 def _read_secret(keys): 
@@ -238,8 +238,87 @@ def clean_list(raw):
     res.sort(key=lambda x: x["utc"])
     return res
 
+EXTRA_CSV_LEAGUES = {
+    "SC0": "Scottish Premiership",
+    "B1": "Belgian Pro League",
+    "T1": "Turkish Super Lig",
+    "G1": "Greek Super League",
+}
+
+@st.cache_data(ttl=900)
+def _fetch_csv_rows(url):
+    import csv, io
+    hdrs = {"User-Agent": "Mozilla/5.0"}
+    r = requests.get(url, headers=hdrs, timeout=15)
+    if r.status_code != 200 or not r.text:
+        return []
+    txt = r.text.lstrip("\ufeff")
+    return list(csv.DictReader(io.StringIO(txt)))
+
+def load_extra_csv_league(code, season):
+    yr_short = f"{str(season)[-2:]}{str(season + 1)[-2:]}"
+    hist_url = f"https://football-data.co.uk{yr_short}/{code}.csv"
+    fix_url = "https://www.football-data.co.uk/fixtures.csv"
+    comp_name = EXTRA_CSV_LEAGUES.get(code, code)
+    all_m, done, seen_keys = [], [], set()
+
+def parse_dt_mmt(d_raw, t_raw):
+    t_clean = (t_raw or "15:00").strip()[:5] or "15:00"
+       for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%y %H:%M"):
+           try:
+               dt_utc = datetime.strptime(f"{d_raw.strip()} {t_clean}", fmt)
+               dt_mmt = dt_utc + timedelta(hours=6, minutes=30)
+               return dt_mmt.strftime("%Y-%m-%d"), dt_mmt.strftime("%H:%M"), dt_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+           except Exception:
+               pass
+       return d_raw.strip(), t_clean, d_raw.strip()
+
+    for idx, row in enumerate(_fetch_csv_rows(hist_url)):
+        ht = (row.get("HomeTeam") or "").strip()
+        at = (row.get("AwayTeam") or "").strip()
+        d_raw = (row.get("Date") or "").strip()
+        if not ht or not at or not d_raw:
+            continue
+        d_str, t_str, u_str = parse_dt_mmt(d_raw, row.get("Time"))
+        hg_s, ag_s = (row.get("FTHG") or "").strip(), (row.get("FTAG") or "").strip()
+        hg = int(hg_s) if hg_s.isdigit() else None
+        ag = int(ag_s) if ag_s.isdigit() else None
+        item = {
+            "id": 800000 + idx, "utc": u_str, "date": d_str, "time_mmt": t_str,
+            "status": "FINISHED" if hg is not None else "SCHEDULED",
+            "md": "-", "comp": comp_name, "hid": None, "aid": None,
+            "home": ht, "away": at, "hg": hg, "ag": ag
+        }
+        all_m.append(item)
+        seen_keys.add((d_str, ht.lower(), at.lower()))
+        if hg is not None and ag is not None:
+            done.append(item)
+
+    for idx, row in enumerate(_fetch_csv_rows(fix_url)):
+        if (row.get("Div") or "").strip().upper() != code:
+            continue
+        ht = (row.get("HomeTeam") or "").strip()
+        at = (row.get("AwayTeam") or "").strip()
+        d_raw = (row.get("Date") or "").strip()
+        if not ht or not at or not d_raw:
+            continue
+        d_str, t_str, u_str = parse_dt_mmt(d_raw, row.get("Time"))
+        if (d_str, ht.lower(), at.lower()) in seen_keys:
+            continue
+        all_m.append({
+            "id": 900000 + idx, "utc": u_str, "date": d_str, "time_mmt": t_str,
+            "status": "SCHEDULED", "md": "-", "comp": comp_name, "hid": None, "aid": None,
+            "home": ht, "away": at, "hg": None, "ag": None
+        })
+
+    all_m.sort(key=lambda x: x["utc"])
+    done.sort(key=lambda x: x["utc"])
+    return all_m, done, season
+
 
 def load_auto(token, code, season):
+    if code in EXTRA_CSV_LEAGUES:
+        return load_extra_csv_league(code, season)
     all_m = clean_list(get_matches(token, code, season))
     done = [m for m in all_m if m["status"] == "FINISHED" and m["hg"] is not None]
     if not done and season > 2020:
@@ -248,6 +327,7 @@ def load_auto(token, code, season):
         if alt_done:
             return alt_m, alt_done, season - 1
     return all_m, done, season
+
  
 def parse_mm(text):
     s = text.strip().replace(" ", "")
