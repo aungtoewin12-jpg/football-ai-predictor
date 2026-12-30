@@ -266,7 +266,7 @@ with t_single:
                                 "League": c_code,
                                 "Match": f"{m['home']} vs {m['away']}",
                                 "1X2 Pick": pred_side,
-                                "Win %": f"{best_p*100:.2f}%",
+                                "Win %": f"{round(best_p*100)}%",
                                 "AI Body Pick (ဘော်ဒီ)": f"{vd['b_pick']} [{bk_b_d}]",
                                 "AI Goal Pick (ဂိုးပေါင်း)": f"{vd['t_pick']} [{bk_t_d}]",
                                 "AsianBookie": ab_str,
@@ -333,25 +333,19 @@ with t_single:
                                 "Date": tm["date"],
                                 "Match": f"{tm['home']} vs {tm['away']}",
                                 "Score": f"{tm['hg']}-{tm['ag']}",
-                                "AI Pick": f"{p_code} ({p_val*100:.2f}%)" + (" 🔥" if is_hc else ""),
+                                "AI Pick": f"{p_code} ({round(p_val*100)}%)" + (" 🔥" if is_hc else ""),
                                 "Result": f"{act} ({'✅' if is_win else '❌'})",
                                 "O/U 2.5": f"{ou_pick} ({'✅' if ou_pick == ou_act else '❌'})",
                                 "Diagnosis": diagnose_miss(rd, p_code, p_val, tm["hg"], tm["ag"])
                             })
     
                         m_cols = st.columns(3)
-                        m_cols[0].metric(f"Overall 1X2 ({test_cnt} ပွဲ)", f"{(hit_all/test_cnt)*100:.2f}% ({hit_all}/{test_cnt})")
-                        hc_pct_str = f"{(hc_hit/hc_tot)*100:.2f}% ({hc_hit}/{hc_tot})" if hc_tot > 0 else "0.00% (0/0)"
+                        m_cols[0].metric(f"Overall 1X2 ({test_cnt} ပွဲ)", f"{round((hit_all/test_cnt)*100)}% ({hit_all}/{test_cnt})")
+                        hc_pct_str = f"{round((hc_hit/hc_tot)*100)}% ({hc_hit}/{hc_tot})" if hc_tot > 0 else "0% (0/0)"
                         m_cols[1].metric(f"🔥 High-Conf ({hc_thresh}%+)", hc_pct_str)
-                        m_cols[2].metric(f"⚽ Over/Under 2.5", f"{(ou_hit/test_cnt)*100:.2f}% ({ou_hit}/{test_cnt})")
+                        m_cols[2].metric(f"⚽ Over/Under 2.5", f"{round((ou_hit/test_cnt)*100)}% ({ou_hit}/{test_cnt})")
                         st.table(rep_rows)
                     else:
                         st.warning(f"Accuracy စစ်ဆေးရန် ပွဲပြီးရလဒ် အနည်းဆုံး {test_cnt + 10} ပွဲ လိုအပ်ပါသည်။")
                 except Exception as e:
                     st.error(f"Error: {e}")
-
-
-
-
-
-
