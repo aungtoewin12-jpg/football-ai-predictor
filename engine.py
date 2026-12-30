@@ -286,19 +286,26 @@ def _fetch_csv_rows(url):
     except Exception:
         return []
 
-def _fetch_espn_events(slug, days_back=75, days_ahead=14):
+def _fetch_espn_events(slug, days_back=60, days_ahead=14):
     espn_host = ".".join(["site", "api", "espn", "com"])
     base_url = "/".join([f"https://{espn_host}", "apis", "site", "v2", "sports", "soccer", slug, "scoreboard"])
-    now_utc = datetime.now(timezone.utc)
+    now_utc = datetime.utcnow()
     start_s = (now_utc - timedelta(days=days_back)).strftime("%Y%m%d")
     end_s = (now_utc + timedelta(days=days_ahead)).strftime("%Y%m%d")
+    hdrs = {"User-Agent": "Mozilla/5.0"}
     try:
-        r = requests.get(base_url, params={"dates": f"{start_s}-{end_s}", "limit": 400}, timeout=15)
-        if r.status_code != 200:
-            return []
-        return r.json().get("events") or []
+        r = requests.get(base_url, params={"dates": f"{start_s}-{end_s}", "limit": 300}, headers=hdrs, timeout=15)
+        if r.status_code == 200:
+            evs = r.json().get("events") or []
+            if evs:
+                return evs
+        r2 = requests.get(base_url, headers=hdrs, timeout=15)
+        if r2.status_code == 200:
+            return r2.json().get("events") or []
     except Exception:
-        return []
+        pass
+    return []
+
 
 def load_extra_csv_league(code, season):
     comp_name, espn_slug = EXTRA_LEAGUES_MAP.get(code, (code, ""))
