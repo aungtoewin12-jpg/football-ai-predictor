@@ -879,3 +879,37 @@ def extract_live_mm_inputs(event):
         if ah_odds != 1.95 or ou_odds != 1.95:
             break
     return ah_line, ah_odds, ou_line, ou_odds
+
+def filter_top_daily_picks(all_matches_list, top_n=15):
+    # Sort matches descending by highest confidence percentage
+    sorted_list = sorted(
+        all_matches_list,
+        key=lambda x: float(x.get("conf", 0)),
+        reverse=True
+    )
+    return sorted_list[:top_n]
+
+def compute_session_accuracy(saved_picks):
+    total = len(saved_picks)
+    settled = [p for p in saved_picks if p.get("result") in ["Win", "Loss"]]
+    wins = sum(1 for p in settled if p.get("result") == "Win")
+    losses = sum(1 for p in settled if p.get("result") == "Loss")
+    pending = total - len(settled)
+    
+    acc_pct = round((wins / len(settled)) * 100, 1) if settled else 0.0
+    
+    # Calculate average confidence of winning vs losing picks
+    avg_win_conf = round(sum(p.get("conf", 0) for p in settled if p.get("result") == "Win") / wins, 1) if wins else 0.0
+    avg_loss_conf = round(sum(p.get("conf", 0) for p in settled if p.get("result") == "Loss") / losses, 1) if losses else 0.0
+    
+    return {
+        "total": total,
+        "settled": len(settled),
+        "wins": wins,
+        "losses": losses,
+        "pending": pending,
+        "accuracy": acc_pct,
+        "avg_win_conf": avg_win_conf,
+        "avg_loss_conf": avg_loss_conf
+    }
+
