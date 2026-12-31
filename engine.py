@@ -717,3 +717,63 @@ def diagnose_miss(rd, pred_code, pred_p, hg, ag):
     if pred_p >= 0.60:
         return "Upset / Overconfidence (60%+ နိုင်ခြေပေးသော်လည်း ရှုံး/သရေကျ)"
 
+def convert_to_mm_odds(line, dec_odds, is_goal=False):
+    abs_line = abs(line)
+    rem = round(abs_line % 1, 2)
+    base_int = int(abs_line)
+    
+    if rem == 0.0:
+        mm_val = base_int
+        pct = round((dec_odds - 2.0) * 100)
+    elif rem == 0.5:
+        mm_val = base_int
+        pct = round((dec_odds - 2.0) * 100)
+    elif rem == 0.25:
+        mm_val = base_int
+        pct = round(((dec_odds - 1.0) / 2.0 - 1.0) * 100)
+    elif rem == 0.75:
+        mm_val = base_int + 1
+        pct = round((1.0 - (0.5 / max(dec_odds - 1.0, 0.1))) * 100)
+    else:
+        return f"Line {abs_line} ({dec_odds})"
+
+    sign = "+" if pct > 0 else ""
+    pct_str = "အပြည့်" if pct == 0 else f"{sign}{pct}"
+    
+    if is_goal:
+        return f"{mm_val} ဂိုး ({pct_str})"
+    if mm_val == 0 and rem in [0.0, 0.25]:
+        return f"ဒဲ့ / သရေ ({pct_str})"
+    if mm_val == 0 and rem == 0.5:
+        return f"သရေရှုံး ({pct_str})"
+    return f"{mm_val} လုံး ({pct_str})"
+
+def analyze_odds_movement(open_line, open_odds, close_line, close_odds, is_goal=False):
+    mm_open = convert_to_mm_odds(open_line, open_odds, is_goal)
+    mm_close = convert_to_mm_odds(close_line, close_odds, is_goal)
+    
+    # Calculate true implied probability shift
+    open_prob = (1.0 / open_odds) * 100
+    close_prob = (1.0 / close_odds) * 100
+    line_diff = abs(close_line) - abs(open_line)
+    odds_diff = close_odds - open_odds
+    
+    if line_diff > 0 or (line_diff == 0 and odds_diff <= -0.08):
+        signal = "🔥 Sharp Money Inflow (အပေါ်ကြေး/ဂိုးပေါ် ကြေးတက်)"
+        verdict = "အပေါ်သင်း (သို့) ဂိုးပေါ်ဘက်သို့ ငွေကြေးအလုံးအရင်း စီးဝင်နေပြီး Bookie မှ အလျော်လျှော့ချထားသည်။"
+    elif line_diff < 0 or (line_diff == 0 and odds_diff >= 0.08):
+        signal = "⚠️ Reverse Movement (ကြေးပြန်ကျ / အောက်သင်းအားသာ)"
+        verdict = "အပေါ်ကြေး လျော့ကျသွားသဖြင့် အောက်သင်း (သို့) ဂိုးအောက်ဘက်တွင် Value ရှိနေသည်။"
+    else:
+        signal = "⚖️ Stable Market (ကြေးငြိမ်နေသည်)"
+        verdict = "ဖွင့်ကြေးနှင့် ပိတ်ကြေး သိသာစွာ ကွာဟမှုမရှိဘဲ ဈေးကွက်ပုံမှန်အတိုင်း ရှိနေသည်။"
+        
+    return {
+        "mm_open": mm_open,
+        "mm_close": mm_close,
+        "prob_shift": round(close_prob - open_prob, 1),
+        "signal": signal,
+        "verdict": verdict
+    }
+
+
