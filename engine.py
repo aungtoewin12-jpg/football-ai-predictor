@@ -857,3 +857,25 @@ def extract_live_mm_inputs(event):
             break
     return ah_line, ah_odds, ou_line, ou_odds
 
+def extract_live_mm_inputs(event):
+    ah_line, ah_odds = -0.50, 1.95
+    ou_line, ou_odds = 2.50, 1.95
+    home = event.get("home_team", "Home")
+    
+    for bm in event.get("bookmakers", []):
+        for m in bm.get("markets", []):
+            if m.get("key") == "spreads":
+                for out in m.get("outcomes", []):
+                    if out.get("name") == home and "point" in out:
+                        ah_line = float(out["point"])
+                        ah_odds = float(out.get("price", 1.95))
+                        break
+            elif m.get("key") == "totals":
+                for out in m.get("outcomes", []):
+                    if out.get("name") == "Over" and "point" in out:
+                        ou_line = float(out["point"])
+                        ou_odds = float(out.get("price", 1.95))
+                        break
+        if ah_odds != 1.95 or ou_odds != 1.95:
+            break
+    return ah_line, ah_odds, ou_line, ou_odds
