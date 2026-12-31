@@ -1,6 +1,6 @@
 import streamlit as st
 from datetime import datetime, timezone, timedelta
-from engine import LEAGUES, ah_to_mm, ai_verdict, compute_model, diagnose_miss, eval_ah, fair_mm_line, fetch_asianbookie_html, get_h2h_list, get_live_odds_events, get_odds_token, get_token, load_auto, match_ab_tip, match_bookie_odds, mm_stats, parse_asianbookie_tips, parse_mm, total_to_mm
+from engine import LEAGUES, ah_to_mm, ai_verdict, compute_model, diagnose_miss, eval_ah, fair_mm_line, fetch_asianbookie_html, get_h2h_list, get_live_odds_events, get_odds_token, get_token, load_auto, match_ab_tip, match_bookie_odds, mm_stats, parse_asianbookie_tips, parse_mm, total_to_mm, convert_to_mm_odds, analyze_odds_movement
 
 st.set_page_config(page_title="Football Pro AI Advisor", page_icon="⚽", layout="wide")
 st.title("⚽ Football Pro Analysis & AI Betting Value Advisor")
@@ -22,7 +22,7 @@ if not token:
     st.warning("Sidebar တွင် FOOTBALL_DATA_API_TOKEN ထည့်သွင်းပါ။")
     st.stop()
 
-t_single, t_daily = st.tabs(["🎯 Single Match Analysis", "🔥 Daily Top 3 / Top 5 Picks"])
+t_daily, t_single, t_mm = st.tabs(["📅 Daily Picks", "🔍 Single Match", "🇲🇲 MM Odds & Report"])
 
 with t_single:
     lg_label = st.selectbox("1. League / Competition ရွေးချယ်ပါ", list(LEAGUES.keys()), key="s_lg")
@@ -349,3 +349,50 @@ with t_single:
                         st.warning(f"Accuracy စစ်ဆေးရန် ပွဲပြီးရလဒ် အနည်းဆုံး {test_cnt + 10} ပွဲ လိုအပ်ပါသည်။")
                 except Exception as e:
                     st.error(f"Error: {e}")
+
+with t_mm:
+    st.subheader("🇲🇲 မြန်မာကြေး ပြောင်းလဲတွက်ချက်မှုနှင့် ကြေးပြောင်းလဲမှု Analysis Report")
+    match_label = st.text_input("ပွဲစဉ်အမည် (ဥပမာ - Arsenal vs Chelsea)", value="Home vs Away")
+    
+    c_body, c_goal = st.columns(2)
+    with c_body:
+        st.markdown("**1. Body (Asian Handicap) ကြေးအတက်အကျ**")
+        b_open_line = st.number_input("ဖွင့်ကြေး Line (Open)", value=-0.75, step=0.25, key="bol")
+        b_open_odds = st.number_input("ဖွင့်ကြေး Odds (Open)", value=1.95, step=0.01, key="boo")
+        b_close_line = st.number_input("လက်ရှိ/ပိတ်ကြေး Line (Close)", value=-1.00, step=0.25, key="bcl")
+        b_close_odds = st.number_input("လက်ရှိ/ပိတ်ကြေး Odds (Close)", value=1.90, step=0.01, key="bco")
+
+    with c_goal:
+        st.markdown("**2. Goal (Over/Under) ကြေးအတက်အကျ**")
+        g_open_line = st.number_input("ဖွင့်ကြေး ဂိုးပေါင်း (Open)", value=2.50, step=0.25, key="gol")
+        g_open_odds = st.number_input("ဖွင့်ကြေး Over Odds (Open)", value=1.92, step=0.01, key="goo")
+        g_close_line = st.number_input("လက်ရှိ/ပိတ်ကြေး ဂိုးပေါင်း (Close)", value=2.75, step=0.25, key="gcl")
+        g_close_odds = st.number_input("လက်ရှိ/ပိတ်ကြေး Over Odds (Close)", value=1.88, step=0.01, key="gco")
+
+    if st.button("📊 Analysis Report ထုတ်မည်", type="primary", key="btn_mm_rep"):
+        b_res = analyze_odds_movement(b_open_line, b_open_odds, b_close_line, b_close_odds, is_goal=False)
+        g_res = analyze_odds_movement(g_open_line, g_open_odds, g_close_line, g_close_odds, is_goal=True)
+        
+        st.divider()
+        st.markdown(f"### 📋 Odds Movement Report: **{match_label}**")
+        
+        report_data = [
+            {
+                "အမျိုးအစား": "Body (Handicap)",
+                "ဖွင့်ကြေး (Open MM)": b_res["mm_open"],
+                "ပိတ်ကြေး (Close MM)": b_res["mm_close"],
+                "Prob ပြောင်းလဲမှု": f"{b_res['prob_shift']:+.1f}%",
+                "အခြေအနေ": b_res["signal"]
+            },
+            {
+                "အမျိုးအစား": "Goal (Over/Under)",
+                "ဖွင့်ကြေး (Open MM)": g_res["mm_open"],
+                "ပိတ်ကြေး (Close MM)": g_res["mm_close"],
+                "Prob ပြောင်းလဲမှု": f"{g_res['prob_shift']:+.1f}%",
+                "အခြေအနေ": g_res["signal"]
+            }
+        ]
+        st.table(report_data)
+        
+        st.info(f"**Body သုံးသပ်ချက်:** {b_res['verdict']}")
+        st.success(f"**Goal သုံးသပ်ချက်:** {g_res['verdict']}")
