@@ -1,6 +1,6 @@
 import streamlit as st
 from datetime import datetime, timezone, timedelta
-from engine import LEAGUES, ah_to_mm, ai_verdict, compute_model, diagnose_miss, eval_ah, fair_mm_line, fetch_asianbookie_html, get_h2h_list, get_live_odds_events, get_odds_token, get_token, load_auto, match_ab_tip, match_bookie_odds, mm_stats, parse_asianbookie_tips, parse_mm, total_to_mm, convert_to_mm_odds, analyze_odds_movement, extract_live_mm_inputs
+from engine import LEAGUES, ah_to_mm, ai_verdict, compute_model, diagnose_miss, eval_ah, fair_mm_line, fetch_asianbookie_html, get_h2h_list, get_live_odds_events, get_odds_token, get_token, load_auto, match_ab_tip, match_bookie_odds, mm_stats, parse_asianbookie_tips, parse_mm, total_to_mm, convert_to_mm_odds, analyze_odds_movement, extract_live_mm_inputs, filter_top_daily_picks, compute_session_accuracy
 
 st.set_page_config(page_title="Football Pro AI Advisor", page_icon="⚽", layout="wide")
 st.title("⚽ Football Pro Analysis & AI Betting Value Advisor")
@@ -22,7 +22,7 @@ if not token:
     st.warning("Sidebar တွင် FOOTBALL_DATA_API_TOKEN ထည့်သွင်းပါ။")
     st.stop()
 
-t_daily, t_single, t_mm = st.tabs(["📅 Daily Picks", "🔍 Single Match", "🇲🇲 MM Odds & Report"])
+t_daily, t_single, t_mm, t_top = st.tabs(["📅 Daily Picks", "🔍 Single Match", "MM Odds & Report", "🏆 Today's Top 15 & Accuracy"])
 
 with t_single:
     lg_label = st.selectbox("1. League / Competition ရွေးချယ်ပါ", list(LEAGUES.keys()), key="s_lg")
@@ -401,3 +401,74 @@ with t_mm:
         st.info(f"**Body သုံးသပ်ချက်:** {b_res['verdict']}")
         st.success(f"**Goal သုံးသပ်ချက်:** {g_res['verdict']}")
 
+with t_top:
+    st.subheader("🏆 တစ်ရက်တာ အမြင့်ဆုံး ခန့်မှန်းချက် (Top 12-15) နှင့် မှန်ကန်မှု Analysis")
+    
+    if "saved_top_picks" not in st.session_state:
+        st.session_state["saved_top_picks"] = []
+
+    c_set1, c_set2 = st.columns([1, 1])
+    with c_set1:
+        top_limit = st.radio("ရွေးထုတ်မည့် ပွဲအရေအတွက်", [12, 15], index=1, horizontal=True)
+    with c_set2:
+        if st.button("📥 Daily Picks မှ ထိပ်တန်းပွဲများ ဆွဲထုတ်မှတ်သားမည်", type="primary"):
+            raw_list = st.session_state.get("daily_raw_picks", [])
+            if raw_list:
+                top_selected = filter_top_daily_picks(raw_list, top_n=top_limit)
+                for m in top_selected:
+                    if not any(x["match"] == m.get("match") for x in st.session_state["saved_top_picks"]):
+                        st.session_state["saved_top_picks"].append({
+                            "match": m.get("match", "Unknown"),
+                            "pick": m.get("pick", "-"),
+                            "mm_line": m.get("mm_line", "-"),
+                            "conf": float(m.get("conf", 0)),
+                            "result": "Pending"
+                        })
+                st.success(f"ထိပ်တန်း {len(top_selected)} ပွဲကို Session Memory ထဲသို့ မှတ်သားပြီးပါပြီ။")
+            else:
+                st.warning("Daily Picks Tab တွင် ပွဲစဉ်များ အရင်တွက်ချက်ပါ (သို့မဟုတ်) အောက်တွင် ကိုယ်တိုင်ထည့်သွင်းပါ။")
+
+    with st.expander("➕ ပွဲစဉ် ကိုယ်တိုင်ထပ်ဖြည့်ရန် (Manual Add to Memory)"):
+        m_name = st.text_input("ပွဲစဉ် (ဥပမာ - Liverpool vs Everton)", key="man_m")
+        m_pick = st.text_input("ရွေးချယ်မှု (ဥပမာ - Liverpool -1.0 / Over 2.5)", key="man_p")
+        m_conf = st.slider("ခန့်မှန်းချက် Confidence %", 50.0, 95.0, 72.0, step=0.5, key="man_c")
+        if st.button("Memory ထဲသို့ ထည့်မည်", key="btn_man_add") and m_name:
+            st.session_state["saved_top_picks"].append({
+                "match": m_name, "pick": m_pick, "mm_line": m_pick, "conf": m_conf, "result": "Pending"
+            })
+            st.rerun()
+
+    st.divider()
+    saved_list = st.session_state["saved_top_picks"]
+    
+    if saved_list:
+        st.markdown("### 📋 မှတ်သားထားသော ထိပ်တန်းပွဲစဉ်များ (အသေးစိတ် စစ်ဆေးရန် & ရလဒ်မှတ်ရန်)")
+        for idx, item in enumerate(saved_list):
+            col_a, col_b, col_c, col_d = st.columns([3, 2, 1.5, 2])
+            col_a.write(f"**{idx+1}. {item['match']}**")
+            col_b.write(f"Pick: `{item['pick']}`")
+            col_c.write(f"Conf: **{item['conf']}%**")
+            new_res = col_d.selectbox(
+                "ရလဒ်", ["Pending", "Win", "Loss"],
+                index=["Pending", "Win", "Loss"].index(item["result"]),
+                key=f"res_sel_{idx}", label_visibility="collapsed"
+            )
+            st.session_state["saved_top_picks"][idx]["result"] = new_res
+
+        st.divider()
+        rep = compute_session_accuracy(saved_list)
+        st.markdown("### 📊 မှန်ကန်မှု ရာခိုင်နှုန်း (Accuracy Analysis Report)")
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("စုစုပေါင်း ရွေးချယ်ပွဲ", f"{rep['total']} ပွဲ")
+        m2.metric("အနိုင် / အရှုံး", f"{rep['wins']} W - {rep['losses']} L")
+        m3.metric("မှန်ကန်မှု (Accuracy)", f"{rep['accuracy']}%")
+        m4.metric("စောင့်ဆိုင်းဆဲ (Pending)", f"{rep['pending']} ပွဲ")
+
+        st.info(
+            f"💡 **Model Performance Insight:** အနိုင်ရပွဲများ၏ ပျမ်းမျှ Confidence မှာ **{rep['avg_win_conf']}%** ဖြစ်ပြီး "
+            f"ရှုံးနိမ့်ပွဲများ၏ ပျမ်းမျှ Confidence မှာ **{rep['avg_loss_conf']}%** ဖြစ်ပါသည်။"
+        )
+        
+        if st.button("🗑️ Session Memory ကို ရှင်းလင်းမည် (Reset List)"):
+            st.session_state["saved_top_picks"] = []
+            st.rerun()
