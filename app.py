@@ -280,6 +280,8 @@ with t_single:
                     st.warning("API / Data သတိပေးချက်များ: " + " | ".join(err_logs))
     
                 picks.sort(key=lambda x: x["RankScore"], reverse=True)
+                st.session_state["daily_raw_picks"] = [dict(x) for x in picks]
+
                 top_picks = picks[:top_n]
                 if top_picks:
                     for idx_r, p in enumerate(top_picks, start=1):
@@ -414,19 +416,29 @@ with t_top:
         if st.button("📥 Daily Picks မှ ထိပ်တန်းပွဲများ ဆွဲထုတ်မှတ်သားမည်", type="primary"):
             raw_list = st.session_state.get("daily_raw_picks", [])
             if raw_list:
-                top_selected = filter_top_daily_picks(raw_list, top_n=top_limit)
+                # Sort by Win % or RankScore and take top 12 or 15
+                formatted_raw = []
+                for r in raw_list:
+                    win_num = float(str(r.get("Win %", "0")).replace("%", ""))
+                    formatted_raw.append({
+                        "match": r.get("Match", "Unknown"),
+                        "pick": f"{r.get('1X2 Pick', '-')} | {r.get('AI Body Pick (ဘော်ဒီ)', '-')}",
+                        "mm_line": r.get("AI Goal Pick (ဂိုးပေါင်း)", "-"),
+                        "conf": win_num
+                    })
+                top_selected = filter_top_daily_picks(formatted_raw, top_n=top_limit)
                 for m in top_selected:
-                    if not any(x["match"] == m.get("match") for x in st.session_state["saved_top_picks"]):
+                    if not any(x["match"] == m["match"] for x in st.session_state["saved_top_picks"]):
                         st.session_state["saved_top_picks"].append({
-                            "match": m.get("match", "Unknown"),
-                            "pick": m.get("pick", "-"),
-                            "mm_line": m.get("mm_line", "-"),
-                            "conf": float(m.get("conf", 0)),
+                            "match": m["match"],
+                            "pick": m["pick"],
+                            "mm_line": m["mm_line"],
+                            "conf": m["conf"],
                             "result": "Pending"
                         })
                 st.success(f"ထိပ်တန်း {len(top_selected)} ပွဲကို Session Memory ထဲသို့ မှတ်သားပြီးပါပြီ။")
             else:
-                st.warning("Daily Picks Tab တွင် ပွဲစဉ်များ အရင်တွက်ချက်ပါ (သို့မဟုတ်) အောက်တွင် ကိုယ်တိုင်ထည့်သွင်းပါ။")
+                st.warning("Daily Picks Tab တွင် '🚀 Analyze & Rank Best Daily Picks' ကို အရင်နှိပ်ပေးပါ။")
 
     with st.expander("➕ ပွဲစဉ် ကိုယ်တိုင်ထပ်ဖြည့်ရန် (Manual Add to Memory)"):
         m_name = st.text_input("ပွဲစဉ် (ဥပမာ - Liverpool vs Everton)", key="man_m")
